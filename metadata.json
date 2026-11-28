@@ -1,0 +1,6 @@
+{
+  "name": "Kalam IPTV",
+  "description": "Premium Tamil live TV IPTV streaming app powered by M3U playlists, HLS playback, categories, favorites, and recently watched history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

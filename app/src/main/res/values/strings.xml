@@ -1,0 +1,92 @@
+<resources>
+    <string name="app_name">Kalam IPTV</string>
+    <string name="brand_display_name">KALAM IPTV</string>
+    <string name="brand_tagline">Entertainment Without Limits</string>
+    <string name="brand_developer">KALAM</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_live_tv">Live TV</string>
+    <string name="nav_categories">Categories</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="home_live_badge">LIVE NOW</string>
+    <string name="home_watch_now">Watch Live</string>
+    <string name="home_recently_watched">Recently Watched</string>
+    <string name="home_featured_channels">Featured Tamil Channels</string>
+    <string name="home_browse_categories">Browse Categories</string>
+    <string name="home_see_all">See All</string>
+    <string name="home_channels_count">%1$d channels</string>
+    <string name="home_featured_subtitle">Stream live Tamil news, cinema, music &amp; entertainment</string>
+
+    <!-- Live TV & Search -->
+    <string name="live_tv_title">Live TV</string>
+    <string name="search_placeholder">Search Tamil channels…</string>
+    <string name="search_clear">Clear search</string>
+    <string name="filter_all">All</string>
+    <string name="no_channels_found">No matching channels</string>
+    <string name="no_channels_found_hint">Try a different channel name or clear your filter.</string>
+    <string name="loading_playlist">Loading Tamil IPTV playlist…</string>
+    <string name="playlist_error_title">Unable to load playlist</string>
+    <string name="retry">Retry</string>
+
+    <!-- Categories -->
+    <string name="categories_title">Categories</string>
+    <string name="cat_news">News</string>
+    <string name="cat_movies">Movies</string>
+    <string name="cat_music">Music</string>
+    <string name="cat_entertainment">Entertainment</string>
+    <string name="cat_devotional">Devotional &amp; General</string>
+
+    <!-- Favorites -->
+    <string name="favorites_title">Favorites</string>
+    <string name="favorites_empty_title">No Favorite Channels Yet</string>
+    <string name="favorites_empty_hint">Tap the heart icon on any Tamil channel to save it here for instant access.</string>
+    <string name="browse_live_tv">Browse Live TV</string>
+    <string name="cd_toggle_favorite">Toggle favorite</string>
+
+    <!-- Player -->
+    <string name="player_live">LIVE</string>
+    <string name="player_buffering">Connecting to stream…</string>
+    <string name="player_unavailable_title">Stream Unavailable</string>
+    <string name="player_unavailable_hint">This broadcast may be temporarily offline, geo-restricted, or unreachable.</string>
+    <string name="player_try_again">Reconnect</string>
+    <string name="player_next_channel">Next Channel</string>
+    <string name="player_prev_channel">Previous Channel</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_volume">Volume</string>
+    <string name="cd_mute">Mute or unmute</string>
+    <string name="cd_fullscreen">Toggle landscape fullscreen</string>
+    <string name="cd_aspect_ratio">Switch video fit mode</string>
+    <string name="cd_channel_logo">Channel logo</string>
+    <string name="cd_hero_banner">Broadcast hero banner</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_neon_dark">Obsidian Neon (Default)</string>
+    <string name="settings_theme_midnight_cyan">Midnight Cyan</string>
+    <string name="settings_theme_amoled">True AMOLED Black</string>
+    <string name="settings_playlist">M3U Playlist &amp; Streaming Link</string>
+    <string name="settings_playlist_source">Active Streaming Source</string>
+    <string name="settings_add_streaming_link">Add Your Streaming Link</string>
+    <string name="settings_streaming_link_placeholder">Paste M3U playlist or .m3u8 live stream URL…</string>
+    <string name="settings_streaming_link_hint">Supports any M3U/M3U8 playlist link or direct live stream URL (.m3u8 / .ts / .mp4). Once saved, it becomes your default channel list on Home &amp; Live TV.</string>
+    <string name="settings_channel_name_optional">Channel Name (optional for single stream)</string>
+    <string name="settings_save_and_load">Set as Default &amp; Load Channels</string>
+    <string name="settings_reset_default_tamil">Restore Default Tamil IPTV</string>
+    <string name="settings_custom_badge">CUSTOM DEFAULT</string>
+    <string name="settings_default_badge">TAMIL DEFAULT</string>
+    <string name="settings_refresh_playlist">Refresh Active Link</string>
+    <string name="settings_refreshing">Loading channels…</string>
+    <string name="settings_last_synced">Last updated: %1$s</string>
+    <string name="settings_never_synced">Not synced yet</string>
+    <string name="settings_clear_history">Clear Watch History</string>
+    <string name="settings_history_cleared">Watch history cleared</string>
+    <string name="settings_playlist_refreshed">Loaded %1$d channels</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version 1.0.0</string>
+</resources>
