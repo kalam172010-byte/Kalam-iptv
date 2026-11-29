@@ -190,9 +190,10 @@ class MainActivity : ComponentActivity() {
 
     private fun extractSharedTextFromIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+        if (intent.action == Intent.ACTION_SEND) {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
                 ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                ?: intent.dataString
             if (!shared.isNullOrBlank()) {
                 _pendingSharedText.value = shared
             }
@@ -237,15 +238,14 @@ fun KalamIptvApp(
     val isScanningLocalMedia by localMediaViewModel.isScanning.collectAsStateWithLifecycle()
     val localStatusMessage by localMediaViewModel.statusMessage.collectAsStateWithLifecycle()
 
-    val downloaderTab by downloaderViewModel.selectedTab.collectAsStateWithLifecycle()
     val downloaderInputUrl by downloaderViewModel.inputUrl.collectAsStateWithLifecycle()
     val isAnalyzingLink by downloaderViewModel.isAnalyzing.collectAsStateWithLifecycle()
     val analyzedMedia by downloaderViewModel.analyzedMedia.collectAsStateWithLifecycle()
     val selectedFormatType by downloaderViewModel.selectedFormatType.collectAsStateWithLifecycle()
     val selectedQuality by downloaderViewModel.selectedQuality.collectAsStateWithLifecycle()
-    val saveToPrivateFolder by downloaderViewModel.saveToPrivateFolder.collectAsStateWithLifecycle()
     val isDownloadingMedia by downloaderViewModel.isDownloading.collectAsStateWithLifecycle()
     val downloadProgress by downloaderViewModel.downloadProgress.collectAsStateWithLifecycle()
+    val lastSavedGalleryItem by downloaderViewModel.lastSavedGalleryItem.collectAsStateWithLifecycle()
     val publicDownloads by downloaderViewModel.publicDownloads.collectAsStateWithLifecycle()
     val privateVaultItems by downloaderViewModel.privateVaultItems.collectAsStateWithLifecycle()
     val allVaultPlayableItems by downloaderViewModel.allVaultPlayableItems.collectAsStateWithLifecycle()
@@ -289,13 +289,23 @@ fun KalamIptvApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    // When a link is shared from Instagram Reels (Share -> Kalam IPTV), open Reels Downloader automatically
+    // When a link is shared from Instagram Reels (Share -> Kalam IPTV), immediately navigate to Downloader and download straight to Gallery!
     LaunchedEffect(pendingSharedText, currentRoute) {
         val shared = pendingSharedText
-        if (!shared.isNullOrBlank() && currentRoute != null && currentRoute != Routes.SPLASH) {
-            downloaderViewModel.handleIncomingShareText(shared)
+        if (!shared.isNullOrBlank() && currentRoute != null) {
+            downloaderViewModel.handleIncomingShareText(
+                sharedText = shared,
+                onGallerySaved = {
+                    localMediaViewModel.refreshDeviceMedia(showFeedback = false)
+                }
+            )
             onConsumeSharedText()
-            if (currentRoute != Routes.DOWNLOADER) {
+            if (currentRoute == Routes.SPLASH) {
+                navController.navigate(Routes.DOWNLOADER) {
+                    popUpTo(Routes.SPLASH) { inclusive = true }
+                    launchSingleTop = true
+                }
+            } else if (currentRoute != Routes.DOWNLOADER) {
                 navController.navigate(Routes.DOWNLOADER) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         saveState = true
@@ -507,40 +517,34 @@ fun KalamIptvApp(
 
                         composable(Routes.DOWNLOADER) {
                             DownloaderScreen(
-                                selectedTab = downloaderTab,
                                 inputUrl = downloaderInputUrl,
                                 isAnalyzing = isAnalyzingLink,
                                 analyzedMedia = analyzedMedia,
                                 selectedFormatType = selectedFormatType,
                                 selectedQuality = selectedQuality,
-                                saveToPrivateFolder = saveToPrivateFolder,
                                 isDownloading = isDownloadingMedia,
                                 downloadProgress = downloadProgress,
+                                lastSavedGalleryItem = lastSavedGalleryItem,
                                 publicDownloads = publicDownloads,
-                                privateVaultItems = privateVaultItems,
-                                isPrivatePasswordSet = isPrivatePasswordSet,
-                                isPrivateVaultUnlocked = isPrivateVaultUnlocked,
-                                privateVaultHint = privateVaultHint,
-                                vaultError = vaultError,
-                                onSelectTab = downloaderViewModel::selectTab,
                                 onInputUrlChange = downloaderViewModel::updateInputUrl,
                                 onAnalyzeLink = downloaderViewModel::analyzeCurrentLink,
                                 onSelectFormatType = downloaderViewModel::selectFormatType,
                                 onSelectQuality = downloaderViewModel::selectQualityOption,
-                                onToggleSaveToPrivate = downloaderViewModel::setSaveToPrivateFolder,
                                 onStartDownload = {
-                                    downloaderViewModel.startDownload()
+                                    downloaderViewModel.startDownload(
+                                        onGallerySaved = {
+                                            localMediaViewModel.refreshDeviceMedia(showFeedback = false)
+                                        }
+                                    )
                                 },
                                 onPlayMediaItem = { item ->
                                     openLocalMediaPlayer(item.id)
                                 },
-                                onToggleItemPrivate = downloaderViewModel::togglePrivateStatus,
+                                onMoveToPrivateFolder = downloaderViewModel::togglePrivateStatus,
                                 onDeleteItem = downloaderViewModel::deleteItem,
-                                onSetupPassword = downloaderViewModel::setupPrivateVaultPassword,
-                                onUnlockVault = downloaderViewModel::unlockPrivateVault,
-                                onLockVault = downloaderViewModel::lockPrivateVault,
-                                onChangePassword = downloaderViewModel::changePrivateVaultPassword,
-                                onImportToPrivateVault = downloaderViewModel::importPhoneFilesToPrivateVault
+                                onOpenPrivateFolderInSettings = {
+                                    navigateTopLevel(Routes.SETTINGS)
+                                }
                             )
                         }
 
@@ -593,6 +597,11 @@ fun KalamIptvApp(
                                 channelCount = allChannels.size,
                                 lastSyncedAt = lastSyncedAt,
                                 isRefreshing = isRefreshing,
+                                privateVaultItems = privateVaultItems,
+                                isPrivatePasswordSet = isPrivatePasswordSet,
+                                isPrivateVaultUnlocked = isPrivateVaultUnlocked,
+                                privateVaultHint = privateVaultHint,
+                                vaultError = vaultError,
                                 onSelectTheme = viewModel::setThemeMode,
                                 onSaveStreamingLink = { url, customTitle ->
                                     viewModel.updateStreamingLink(
@@ -611,7 +620,17 @@ fun KalamIptvApp(
                                     )
                                 },
                                 onRefreshPlaylist = { viewModel.refreshPlaylist(showFeedback = true) },
-                                onClearHistory = viewModel::clearWatchHistory
+                                onClearHistory = viewModel::clearWatchHistory,
+                                onSetupVaultPassword = downloaderViewModel::setupPrivateVaultPassword,
+                                onUnlockVault = downloaderViewModel::unlockPrivateVault,
+                                onLockVault = downloaderViewModel::lockPrivateVault,
+                                onChangeVaultPassword = downloaderViewModel::changePrivateVaultPassword,
+                                onImportToPrivateVault = downloaderViewModel::importPhoneFilesToPrivateVault,
+                                onPlayPrivateItem = { item ->
+                                    openLocalMediaPlayer(item.id)
+                                },
+                                onToggleItemPrivate = downloaderViewModel::togglePrivateStatus,
+                                onDeletePrivateItem = downloaderViewModel::deleteItem
                             )
                         }
 

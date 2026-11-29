@@ -445,36 +445,57 @@ fun ProVideoGestureSurface(
             .fillMaxSize()
             .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = { tapOffset ->
+                    onDoubleTap = { tapOffset ->
                         if (isLocked) {
                             onLockedTap()
                             return@detectTapGestures
                         }
                         val width = size.width.toFloat().coerceAtLeast(1f)
-                        val height = size.height.toFloat().coerceAtLeast(1f)
                         val xFraction = tapOffset.x / width
-                        val yFraction = tapOffset.y / height
-
-                        // Keep top 18% and bottom 22% reserved for top bar & seek bar
-                        val inMiddleVerticalBand = yFraction in 0.18f..0.78f
 
                         when {
-                            inMiddleVerticalBand && xFraction <= 0.32f -> {
-                                // Left side touch -> immediately -10s backward seek!
+                            xFraction <= 0.42f -> {
+                                // Left side double-tap -> -10s backward seek
                                 leftSeekAccumulatedSec += 10
                                 rightSeekAccumulatedSec = 0
                                 lastLeftTapTime = System.currentTimeMillis()
                                 onSeekDeltaMs(-10_000L)
                             }
-                            inMiddleVerticalBand && xFraction >= 0.68f -> {
-                                // Right side touch -> immediately +10s forward seek!
+                            xFraction >= 0.58f -> {
+                                // Right side double-tap -> +10s forward seek
                                 rightSeekAccumulatedSec += 10
                                 leftSeekAccumulatedSec = 0
                                 lastRightTapTime = System.currentTimeMillis()
                                 onSeekDeltaMs(10_000L)
                             }
                             else -> {
-                                // Center touch -> toggle controls HUD
+                                onToggleControls()
+                            }
+                        }
+                    },
+                    onTap = { tapOffset ->
+                        if (isLocked) {
+                            onLockedTap()
+                            return@detectTapGestures
+                        }
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val xFraction = tapOffset.x / width
+                        val now = System.currentTimeMillis()
+
+                        // Only continue adding 10s on subsequent rapid taps AFTER a double-tap has already started a streak
+                        when {
+                            leftSeekAccumulatedSec > 0 && (now - lastLeftTapTime) < 800L && xFraction <= 0.42f -> {
+                                leftSeekAccumulatedSec += 10
+                                lastLeftTapTime = now
+                                onSeekDeltaMs(-10_000L)
+                            }
+                            rightSeekAccumulatedSec > 0 && (now - lastRightTapTime) < 800L && xFraction >= 0.58f -> {
+                                rightSeekAccumulatedSec += 10
+                                lastRightTapTime = now
+                                onSeekDeltaMs(10_000L)
+                            }
+                            else -> {
+                                // Single tap anywhere only toggles the player controls HUD (never accidentally seeks)
                                 onToggleControls()
                             }
                         }

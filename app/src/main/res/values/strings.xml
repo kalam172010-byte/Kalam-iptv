@@ -111,15 +111,35 @@
     <string name="cd_repeat_toggle">Toggle repeat mode</string>
 
     <!-- Instagram Reels Downloader & Private Folder -->
-    <string name="nav_downloader">Reels &amp; Vault</string>
+    <string name="nav_downloader">Reels</string>
     <string name="downloader_title">Reels &amp; HD Downloader</string>
-    <string name="downloader_subtitle">Share from Instagram Reels or paste link to download MP3 / MP4 HD</string>
+    <string name="downloader_subtitle">Share from Instagram Reels or paste link to download MP3 / MP4 HD to Gallery</string>
     <string name="downloader_tab_reels">Reels Downloader</string>
     <string name="downloader_tab_private">Private Folder</string>
+    <string name="downloader_url_label">Instagram Reel or Video Link</string>
     <string name="downloader_url_placeholder">Paste Instagram Reel or video link here…</string>
+    <string name="downloader_paste_link">Paste Link</string>
+    <string name="downloader_fetch_qualities">Load Qualities</string>
+    <string name="downloader_choose_format">Choose Format (MP4 Video or MP3 Audio)</string>
+    <string name="downloader_format_mp4">MP4 Video</string>
+    <string name="downloader_format_mp3">MP3 Audio</string>
+    <string name="downloader_select_quality">Select Resolution &amp; Quality</string>
+    <string name="downloader_empty_recent">No downloaded Reels yet. Share from Instagram Reels or paste a link above to save straight to your Phone Gallery.</string>
     <string name="downloader_analyze_button">Load Qualities</string>
     <string name="downloader_save_to_private">Save directly to Password-Protected Private Folder</string>
-    <string name="downloader_start_button">Download Now</string>
+    <string name="downloader_start_button">Download to Gallery</string>
     <string name="private_folder_title">Password-Protected Private Folder</string>
     <string name="private_folder_create_hint">Create a password to protect your private MP4 videos, MP3 audio &amp; Photos.</string>
+    <string name="private_vault_title">Private Folder (Password Protected)</string>
+    <string name="private_vault_setup_subtitle">Create a password to lock and protect your private videos, MP3 songs &amp; photos inside Settings.</string>
+    <string name="private_vault_password_label">Create Password (4+ chars)</string>
+    <string name="private_vault_confirm_label">Confirm Password</string>
+    <string name="private_vault_hint_label">Password Hint (optional)</string>
+    <string name="private_vault_create_button">Create Private Folder</string>
+    <string name="private_vault_unlock_subtitle">Enter your password to unlock and view your Private Folder files.</string>
+    <string name="private_vault_enter_password">Enter Private Folder Password</string>
+    <string name="private_vault_unlock_button">Unlock Private Folder</string>
+    <string name="private_vault_add_files">Add Phone Files (MP3 / MP4 / Photos)</string>
+    <string name="private_vault_empty_subtitle">Your Private Folder is empty. Tap the button above to move phone files here.</string>
+    <string name="private_vault_change_password">Change Private Folder Password</string>
 </resources>

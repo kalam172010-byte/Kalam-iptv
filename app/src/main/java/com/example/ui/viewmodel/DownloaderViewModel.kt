@@ -39,6 +39,7 @@ class DownloaderViewModel(
     )
     val selectedQuality: StateFlow<DownloadQualityOption> = _selectedQuality.asStateFlow()
 
+    // Default false -> saves directly to Phone Gallery (DCIM/KalamReels or Music/KalamReels)
     private val _saveToPrivateFolder = MutableStateFlow(false)
     val saveToPrivateFolder: StateFlow<Boolean> = _saveToPrivateFolder.asStateFlow()
 
@@ -48,7 +49,10 @@ class DownloaderViewModel(
     private val _downloadProgress = MutableStateFlow(0f)
     val downloadProgress: StateFlow<Float> = _downloadProgress.asStateFlow()
 
-    // 0 = Reels/Video Downloader tab, 1 = Private Folder tab
+    private val _lastSavedGalleryItem = MutableStateFlow<VaultMediaEntity?>(null)
+    val lastSavedGalleryItem: StateFlow<VaultMediaEntity?> = _lastSavedGalleryItem.asStateFlow()
+
+    // 0 = Reels/Video Downloader, 1 = Private Folder
     private val _selectedTab = MutableStateFlow(0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
 
@@ -109,13 +113,45 @@ class DownloaderViewModel(
 
     /**
      * Called automatically when the user taps Share -> Kalam IPTV inside Instagram Reels or YouTube.
+     * Immediately analyzes the shared link and starts downloading straight to the Phone Gallery!
      */
-    fun handleIncomingShareText(sharedText: String) {
+    fun handleIncomingShareText(
+        sharedText: String,
+        onGallerySaved: (() -> Unit)? = null
+    ) {
         val extracted = MediaDownloaderRepository.extractFirstUrl(sharedText)
         if (extracted.isBlank()) return
         _selectedTab.value = 0
+        _saveToPrivateFolder.value = false
         _inputUrl.value = extracted
-        analyzeCurrentLink()
+        _analyzedMedia.value = null
+
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            val result = repository.analyzeSharedLink(extracted)
+            _isAnalyzing.value = false
+            result.fold(
+                onSuccess = { analyzed ->
+                    _analyzedMedia.value = analyzed
+                    val quality = if (_selectedFormatType.value == "MP3") {
+                        analyzed.audioQualities.first()
+                    } else {
+                        analyzed.videoQualities.first()
+                    }
+                    _selectedQuality.value = quality
+                    // Immediately download to Phone Gallery when shared from Instagram!
+                    performDownload(
+                        targetAnalyzed = analyzed,
+                        quality = quality,
+                        toPrivate = false,
+                        onGallerySaved = onGallerySaved
+                    )
+                },
+                onFailure = { err ->
+                    _statusMessage.value = err.message ?: "Could not analyze shared link"
+                }
+            )
+        }
     }
 
     fun analyzeCurrentLink() {
@@ -163,13 +199,16 @@ class DownloaderViewModel(
         _saveToPrivateFolder.value = enabled
     }
 
-    fun startDownload(onReadyToPlay: ((String) -> Unit)? = null) {
+    fun startDownload(
+        onGallerySaved: (() -> Unit)? = null,
+        onReadyToPlay: ((String) -> Unit)? = null
+    ) {
         if (_isDownloading.value) return
         val currentAnalyzed = _analyzedMedia.value
         val rawUrl = _inputUrl.value.trim()
 
         viewModelScope.launch {
-            val targetAnalyzed = if (currentAnalyzed != null) {
+            val targetAnalyzed = if (currentAnalyzed != null && currentAnalyzed.originalUrl == MediaDownloaderRepository.extractFirstUrl(rawUrl)) {
                 currentAnalyzed
             } else {
                 if (rawUrl.isEmpty()) {
@@ -185,38 +224,54 @@ class DownloaderViewModel(
                 }.also { _analyzedMedia.value = it }
             }
 
-            _isDownloading.value = true
-            _downloadProgress.value = 0.05f
-            val quality = _selectedQuality.value
-            val toPrivate = _saveToPrivateFolder.value
-
-            val result = repository.downloadMedia(
-                analyzed = targetAnalyzed,
-                quality = quality,
-                saveToPrivateFolder = toPrivate,
-                onProgress = { progress ->
-                    _downloadProgress.value = progress
-                }
-            )
-            _isDownloading.value = false
-            _downloadProgress.value = 0f
-
-            result.fold(
-                onSuccess = { saved ->
-                    _statusMessage.value = if (toPrivate) {
-                        "Downloaded ${quality.formatType} (${quality.resolutionLabel}) to Private Folder"
-                    } else {
-                        "Downloaded ${quality.formatType} (${quality.resolutionLabel})"
-                    }
-                    if (!toPrivate) {
-                        onReadyToPlay?.invoke(saved.id)
-                    }
-                },
-                onFailure = { err ->
-                    _statusMessage.value = err.message ?: "Download failed"
-                }
+            performDownload(
+                targetAnalyzed = targetAnalyzed,
+                quality = _selectedQuality.value,
+                toPrivate = _saveToPrivateFolder.value,
+                onGallerySaved = onGallerySaved,
+                onReadyToPlay = onReadyToPlay
             )
         }
+    }
+
+    private suspend fun performDownload(
+        targetAnalyzed: AnalyzedMediaLink,
+        quality: DownloadQualityOption,
+        toPrivate: Boolean,
+        onGallerySaved: (() -> Unit)? = null,
+        onReadyToPlay: ((String) -> Unit)? = null
+    ) {
+        _isDownloading.value = true
+        _downloadProgress.value = 0.05f
+
+        val result = repository.downloadMedia(
+            analyzed = targetAnalyzed,
+            quality = quality,
+            saveToPrivateFolder = toPrivate,
+            onProgress = { progress ->
+                _downloadProgress.value = progress
+            }
+        )
+        _isDownloading.value = false
+        _downloadProgress.value = 0f
+
+        result.fold(
+            onSuccess = { saved ->
+                _lastSavedGalleryItem.value = saved
+                _statusMessage.value = if (toPrivate) {
+                    "Saved ${quality.formatType} (${quality.resolutionLabel}) to Private Folder in Settings"
+                } else {
+                    "Saved ${quality.formatType} (${quality.resolutionLabel}) directly to Phone Gallery!"
+                }
+                if (!toPrivate) {
+                    onGallerySaved?.invoke()
+                    onReadyToPlay?.invoke(saved.id)
+                }
+            },
+            onFailure = { err ->
+                _statusMessage.value = err.message ?: "Download failed"
+            }
+        )
     }
 
     fun setupPrivateVaultPassword(password: String, confirmPassword: String, hint: String) {
@@ -294,9 +349,9 @@ class DownloaderViewModel(
         viewModelScope.launch {
             repository.togglePrivateStatus(item)
             _statusMessage.value = if (item.isPrivate) {
-                "Moved out of Private Folder"
+                "Restored from Private Folder"
             } else {
-                "Moved to Password-Protected Private Folder"
+                "Moved to Private Folder in Settings"
             }
         }
     }

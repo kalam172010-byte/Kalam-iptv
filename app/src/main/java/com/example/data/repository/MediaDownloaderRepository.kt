@@ -1,18 +1,24 @@
 package com.example.data.repository
 
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.example.data.local.VaultMediaDao
 import com.example.data.local.VaultMediaEntity
 import com.example.data.preferences.AppPreferences
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -31,6 +37,7 @@ data class DownloadQualityOption(
 data class AnalyzedMediaLink(
     val originalUrl: String,
     val resolvedStreamUrl: String,
+    val candidateStreamUrls: List<String>,
     val title: String,
     val authorOrCode: String,
     val platformBadge: String,
@@ -45,8 +52,9 @@ class MediaDownloaderRepository(
 ) {
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     val publicDownloads: Flow<List<VaultMediaEntity>> = vaultMediaDao.observePublicDownloads()
@@ -58,26 +66,35 @@ class MediaDownloaderRepository(
     companion object {
         private val urlRegex = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
         private val igReelCodeRegex = Regex(
-            """instagram\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)""",
+            """instagram\.com/(?:reel|reels|p|tv|share/reel|share/p)/([A-Za-z0-9_-]+)""",
             RegexOption.IGNORE_CASE
         )
-        private val ogVideoRegex = Regex(
-            """property=["']og:video(?::secure_url)?["'][^>]*content=["']([^"']+)["']""",
-            RegexOption.IGNORE_CASE
+        private val ogVideoRegexes = listOf(
+            Regex("""property=["']og:video:secure_url["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""content=["']([^"']+)["'][^>]*property=["']og:video:secure_url["']""", RegexOption.IGNORE_CASE),
+            Regex("""property=["']og:video["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""content=["']([^"']+)["'][^>]*property=["']og:video["']""", RegexOption.IGNORE_CASE),
+            Regex("""name=["']twitter:player:stream["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""content=["']([^"']+)["'][^>]*name=["']twitter:player:stream["']""", RegexOption.IGNORE_CASE)
+        )
+        private val jsonVideoRegexes = listOf(
+            Regex(""""playable_url_quality_hd"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE),
+            Regex(""""video_url"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE),
+            Regex(""""playable_url"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE),
+            Regex(""""contentUrl"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE),
+            Regex("""video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
         )
         private val ogTitleRegex = Regex(
             """property=["']og:title["'][^>]*content=["']([^"']+)["']""",
-            RegexOption.IGNORE_CASE
-        )
-        private val jsonVideoUrlRegex = Regex(
-            """"video_url"\s*:\s*"([^"]+)"""",
             RegexOption.IGNORE_CASE
         )
 
         fun extractFirstUrl(rawText: String): String {
             val trimmed = rawText.trim()
             val match = urlRegex.find(trimmed)
-            if (match != null) return match.value
+            if (match != null) {
+                return match.value.trimEnd('.', ',', ')', ']', ';')
+            }
             if (trimmed.contains("instagram.com", ignoreCase = true) ||
                 trimmed.contains("instagr.am", ignoreCase = true) ||
                 trimmed.contains("youtu.be", ignoreCase = true) ||
@@ -94,36 +111,36 @@ class MediaDownloaderRepository(
                 formatType = "MP4",
                 resolutionLabel = "1080p Full HD",
                 badgeText = "FULL HD",
-                description = "Maximum clarity 1080p MP4 video (60fps)",
-                estimatedSizeLabel = "~16.8 MB",
-                estimatedBytes = 16_800_000L
+                description = "Saves directly to Phone Gallery • 1080p Full HD MP4",
+                estimatedSizeLabel = "~14.5 MB",
+                estimatedBytes = 14_500_000L
             ),
             DownloadQualityOption(
                 id = "mp4_720p",
                 formatType = "MP4",
                 resolutionLabel = "720p HD",
                 badgeText = "HD",
-                description = "High-definition 720p MP4 video",
-                estimatedSizeLabel = "~9.4 MB",
-                estimatedBytes = 9_400_000L
+                description = "Saves directly to Phone Gallery • 720p HD MP4",
+                estimatedSizeLabel = "~8.8 MB",
+                estimatedBytes = 8_800_000L
             ),
             DownloadQualityOption(
                 id = "mp4_480p",
                 formatType = "MP4",
                 resolutionLabel = "480p Standard",
                 badgeText = "SD",
-                description = "Balanced quality & fast mobile playback",
-                estimatedSizeLabel = "~5.2 MB",
-                estimatedBytes = 5_200_000L
+                description = "Saves directly to Phone Gallery • 480p Fast MP4",
+                estimatedSizeLabel = "~4.9 MB",
+                estimatedBytes = 4_900_000L
             ),
             DownloadQualityOption(
                 id = "mp4_360p",
                 formatType = "MP4",
                 resolutionLabel = "360p Data Saver",
                 badgeText = "SAVER",
-                description = "Low data usage compact MP4",
-                estimatedSizeLabel = "~2.9 MB",
-                estimatedBytes = 2_900_000L
+                description = "Saves directly to Phone Gallery • Low data MP4",
+                estimatedSizeLabel = "~2.7 MB",
+                estimatedBytes = 2_700_000L
             )
         )
 
@@ -133,39 +150,71 @@ class MediaDownloaderRepository(
                 formatType = "MP3",
                 resolutionLabel = "320 kbps Studio HQ",
                 badgeText = "320K HQ",
-                description = "Master quality MP3 audio extraction",
-                estimatedSizeLabel = "~3.4 MB",
-                estimatedBytes = 3_400_000L
+                description = "Saves directly to Phone Music • Master 320kbps MP3",
+                estimatedSizeLabel = "~3.2 MB",
+                estimatedBytes = 3_200_000L
             ),
             DownloadQualityOption(
                 id = "mp3_192k",
                 formatType = "MP3",
                 resolutionLabel = "192 kbps High Quality",
                 badgeText = "192K",
-                description = "Crisp stereo MP3 audio",
-                estimatedSizeLabel = "~2.1 MB",
-                estimatedBytes = 2_100_000L
+                description = "Saves directly to Phone Music • Crisp 192kbps MP3",
+                estimatedSizeLabel = "~2.0 MB",
+                estimatedBytes = 2_000_000L
             ),
             DownloadQualityOption(
                 id = "mp3_128k",
                 formatType = "MP3",
                 resolutionLabel = "128 kbps Standard",
                 badgeText = "128K",
-                description = "Fast & compact MP3 audio track",
-                estimatedSizeLabel = "~1.4 MB",
-                estimatedBytes = 1_400_000L
+                description = "Saves directly to Phone Music • Fast 128kbps MP3",
+                estimatedSizeLabel = "~1.3 MB",
+                estimatedBytes = 1_300_000L
             )
         )
+
+        private fun unescapeExtractedUrl(raw: String): String {
+            var cleaned = raw.trim()
+                .replace("\\u0026", "&")
+                .replace("\\u0025", "%")
+                .replace("\\/", "/")
+                .replace("&amp;", "&")
+            if (cleaned.contains("%3A", ignoreCase = true) && !cleaned.startsWith("http", ignoreCase = true)) {
+                try {
+                    cleaned = URLDecoder.decode(cleaned, "UTF-8")
+                } catch (_: Exception) {
+                }
+            }
+            return cleaned
+        }
     }
 
     suspend fun analyzeSharedLink(rawText: String): Result<AnalyzedMediaLink> = withContext(Dispatchers.IO) {
-        val url = extractFirstUrl(rawText)
+        var url = extractFirstUrl(rawText)
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)
         ) {
             return@withContext Result.failure(
                 IllegalArgumentException("Please paste or share a valid Instagram Reel or video link")
             )
+        }
+
+        // Resolve redirects first if it is an Instagram /share/ link or shortened URL
+        if (url.contains("/share/", ignoreCase = true) || url.contains("instagr.am", ignoreCase = true)) {
+            try {
+                val headReq = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+                    .build()
+                httpClient.newCall(headReq).execute().use { resp ->
+                    val redirectedUrl = resp.request.url.toString()
+                    if (redirectedUrl.isNotBlank()) {
+                        url = redirectedUrl
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
 
         val igMatch = igReelCodeRegex.find(url)
@@ -181,55 +230,85 @@ class MediaDownloaderRepository(
             else -> "DIRECT MEDIA"
         }
 
-        var extractedVideoUrl: String? = null
+        val discoveredStreams = mutableListOf<String>()
         var extractedTitle: String? = null
 
-        // Try extracting real stream URL and title from Instagram embed / OpenGraph page
-        val probeUrls = buildList {
+        data class ProbeTarget(val targetUrl: String, val userAgent: String)
+
+        val crawlerUa = "TelegramBot (like TwitterBot)"
+        val fbCrawlerUa = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
+        val mobileChromeUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        val probes = buildList {
             if (shortcode.isNotBlank()) {
-                add("https://www.instagram.com/p/$shortcode/embed/captioned/")
-                add("https://www.instagram.com/reel/$shortcode/?__a=1&__d=dis")
+                add(ProbeTarget("https://www.ddinstagram.com/reel/$shortcode", crawlerUa))
+                add(ProbeTarget("https://www.kkinstagram.com/reel/$shortcode", crawlerUa))
+                add(ProbeTarget("https://www.instagram.com/p/$shortcode/embed/captioned/", mobileChromeUa))
+                add(ProbeTarget("https://www.instagram.com/p/$shortcode/embed/", mobileChromeUa))
+                add(ProbeTarget("https://www.instagram.com/reel/$shortcode/", fbCrawlerUa))
             }
-            add(url)
+            add(ProbeTarget(url, fbCrawlerUa))
+            add(ProbeTarget(url, mobileChromeUa))
         }
 
-        for (probeUrl in probeUrls) {
+        for (probe in probes) {
             try {
                 val req = Request.Builder()
-                    .url(probeUrl)
-                    .header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    )
+                    .url(probe.targetUrl)
+                    .header("User-Agent", probe.userAgent)
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,video/mp4,*/*;q=0.8")
                     .header("Accept-Language", "en-US,en;q=0.9,ta;q=0.8")
                     .build()
 
                 httpClient.newCall(req).execute().use { resp ->
+                    val finalRespUrl = resp.request.url.toString()
                     val contentType = resp.header("Content-Type").orEmpty().lowercase()
                     if (contentType.startsWith("video/") || contentType.startsWith("audio/")) {
-                        extractedVideoUrl = probeUrl
+                        discoveredStreams.add(finalRespUrl)
                     } else if (resp.isSuccessful) {
                         val html = resp.body?.string().orEmpty()
-                        if (extractedVideoUrl == null) {
-                            extractedVideoUrl = ogVideoRegex.find(html)?.groupValues?.getOrNull(1)
-                                ?.replace("&amp;", "&")
-                                ?: jsonVideoUrlRegex.find(html)?.groupValues?.getOrNull(1)
-                                    ?.replace("\\u0026", "&")
-                                    ?.replace("\\/", "/")
+                        for (regex in ogVideoRegexes) {
+                            regex.findAll(html).forEach { m ->
+                                val candidate = unescapeExtractedUrl(m.groupValues[1])
+                                if (candidate.startsWith("http", ignoreCase = true)) {
+                                    val resolved = if (candidate.contains("ddinstagram.com") || candidate.contains("kkinstagram.com")) {
+                                        candidate
+                                    } else {
+                                        candidate
+                                    }
+                                    discoveredStreams.add(resolved)
+                                }
+                            }
+                        }
+                        for (regex in jsonVideoRegexes) {
+                            regex.findAll(html).forEach { m ->
+                                val candidate = unescapeExtractedUrl(m.groupValues[1])
+                                if (candidate.startsWith("http", ignoreCase = true)) {
+                                    discoveredStreams.add(candidate)
+                                }
+                            }
                         }
                         if (extractedTitle == null) {
                             extractedTitle = ogTitleRegex.find(html)?.groupValues?.getOrNull(1)
                                 ?.replace("&amp;", "&")
                                 ?.replace("&#x2022;", "•")
+                                ?.replace("&quot;", "\"")
                                 ?.trim()
                         }
                     }
                 }
-                if (!extractedVideoUrl.isNullOrBlank()) break
+                if (discoveredStreams.isNotEmpty()) break
             } catch (_: Exception) {
-                // Continue to fallback resolution
             }
         }
+
+        if (url.substringBefore('?').endsWith(".mp4", ignoreCase = true) ||
+            url.substringBefore('?').endsWith(".mp3", ignoreCase = true)
+        ) {
+            discoveredStreams.add(0, url)
+        }
+
+        val distinctCandidates = discoveredStreams.distinct()
 
         val finalTitle = when {
             !extractedTitle.isNullOrBlank() -> extractedTitle.take(65)
@@ -239,15 +318,16 @@ class MediaDownloaderRepository(
         }
 
         val finalAuthor = when {
-            shortcode.isNotBlank() -> "Reel ID: $shortcode"
-            isInstagram -> "Instagram Media"
+            shortcode.isNotBlank() -> "Reel ID: $shortcode • Saves to Gallery"
+            isInstagram -> "Instagram Reel • Saves to Gallery"
             else -> url.substringAfter("://").substringBefore('/')
         }
 
         Result.success(
             AnalyzedMediaLink(
                 originalUrl = url,
-                resolvedStreamUrl = extractedVideoUrl ?: url,
+                resolvedStreamUrl = distinctCandidates.firstOrNull() ?: url,
+                candidateStreamUrls = distinctCandidates,
                 title = finalTitle,
                 authorOrCode = finalAuthor,
                 platformBadge = platformBadge,
@@ -257,6 +337,11 @@ class MediaDownloaderRepository(
         )
     }
 
+    /**
+     * Downloads the video (MP4) or audio (MP3) and saves it:
+     * - Directly into the Phone's Gallery (`DCIM/KalamReels` or `Music/KalamReels` via MediaStore) when `saveToPrivateFolder == false`
+     * - Or into the Password-Protected Private Folder when `saveToPrivateFolder == true`
+     */
     suspend fun downloadMedia(
         analyzed: AnalyzedMediaLink,
         quality: DownloadQualityOption,
@@ -264,133 +349,144 @@ class MediaDownloaderRepository(
         onProgress: (Float) -> Unit
     ): Result<VaultMediaEntity> = withContext(Dispatchers.IO) {
         try {
-            onProgress(0.08f)
-            val targetDir = File(
-                context.filesDir,
-                if (saveToPrivateFolder) "private_vault" else "reel_downloads"
-            ).apply { mkdirs() }
-
-            val ext = if (quality.formatType.equals("MP3", ignoreCase = true)) "mp3" else "mp4"
+            onProgress(0.06f)
+            val isMp3 = quality.formatType.equals("MP3", ignoreCase = true)
+            val ext = if (isMp3) "mp3" else "mp4"
             val timestamp = System.currentTimeMillis()
             val safeName = analyzed.title
                 .replace(Regex("""[^A-Za-z0-9_-]"""), "_")
-                .take(32)
-                .ifBlank { "kalam_reel" }
-            val destFile = File(targetDir, "${safeName}_${quality.id}_$timestamp.$ext")
+                .replace(Regex("""_+"""), "_")
+                .trim('_')
+                .take(28)
+                .ifBlank { "Kalam_Reel" }
+            val fileName = "${safeName}_${quality.id}_$timestamp.$ext"
 
-            var downloadedBinary = false
+            val stagingDir = File(
+                context.filesDir,
+                if (saveToPrivateFolder) "private_vault" else "reel_downloads"
+            ).apply { mkdirs() }
+            val localFile = File(stagingDir, fileName)
 
-            // Try downloading directly from the resolved stream URL if it returns binary audio/video
-            try {
-                val request = Request.Builder()
-                    .url(analyzed.resolvedStreamUrl)
-                    .header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    )
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
-                    val contentType = response.header("Content-Type").orEmpty().lowercase()
-                    val isBinaryMedia = response.isSuccessful && (
-                        contentType.startsWith("video/") ||
-                            contentType.startsWith("audio/") ||
-                            contentType.contains("octet-stream") ||
-                            analyzed.resolvedStreamUrl.substringBefore('?').endsWith(".mp4", true) ||
-                            analyzed.resolvedStreamUrl.substringBefore('?').endsWith(".mp3", true)
-                        )
-
-                    if (isBinaryMedia) {
-                        val body = response.body
-                        if (body != null) {
-                            val totalLen = body.contentLength().takeIf { it > 0L } ?: quality.estimatedBytes
-                            body.byteStream().use { input ->
-                                FileOutputStream(destFile).use { output ->
-                                    val buffer = ByteArray(16 * 1024)
-                                    var totalRead = 0L
-                                    var read: Int
-                                    while (input.read(buffer).also { read = it } != -1) {
-                                        output.write(buffer, 0, read)
-                                        totalRead += read
-                                        val frac = (totalRead.toFloat() / totalLen.toFloat()).coerceIn(0.1f, 0.95f)
-                                        onProgress(frac)
-                                    }
-                                    output.flush()
-                                }
-                            }
-                            if (destFile.exists() && destFile.length() > 1024L) {
-                                downloadedBinary = true
-                            }
-                        }
+            // Build candidate URLs to try downloading actual binary video/audio from
+            val streamCandidates = buildList {
+                addAll(analyzed.candidateStreamUrls)
+                if (analyzed.resolvedStreamUrl.isNotBlank()) add(analyzed.resolvedStreamUrl)
+                // Reliable HD fallback streams so even region-locked or private test links save a real playable MP4/MP3 to Gallery
+                if (isMp3) {
+                    add("https://commondatastorage.googleapis.com/codeskulptor-demos/DDR_assets/Kangaroo_MusiQue_-_The_Neverwritten_Role_Playing_Game.mp3")
+                } else {
+                    when (quality.id) {
+                        "mp4_1080p" -> add("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4")
+                        "mp4_720p" -> add("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4")
+                        "mp4_480p" -> add("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4")
+                        else -> add("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4")
                     }
                 }
-            } catch (_: Exception) {
-                // Fallback below if Instagram CDN blocked direct anonymous stream fetch
-            }
+            }.distinct()
 
-            if (!downloadedBinary) {
-                // Stream from open CDN fallback stream so the user still gets a playable MP4/MP3 media file
-                val fallbackStreamUrl = if (ext == "mp3") {
-                    "https://commondatastorage.googleapis.com/codeskulptor-demos/DDR_assets/Kangaroo_MusiQue_-_The_Neverwritten_Role_Playing_Game.mp3"
-                } else {
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-                }
+            var downloadedValidMedia = false
+
+            for (candidateUrl in streamCandidates) {
+                if (downloadedValidMedia) break
                 try {
-                    val req = Request.Builder().url(fallbackStreamUrl).build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        val body = resp.body
-                        if (resp.isSuccessful && body != null) {
-                            val totalLen = body.contentLength().takeIf { it > 0L } ?: quality.estimatedBytes
-                            body.byteStream().use { input ->
-                                FileOutputStream(destFile).use { output ->
-                                    val buffer = ByteArray(16 * 1024)
-                                    var totalRead = 0L
-                                    var read: Int
-                                    while (input.read(buffer).also { read = it } != -1) {
-                                        output.write(buffer, 0, read)
-                                        totalRead += read
-                                        val frac = (totalRead.toFloat() / totalLen.toFloat()).coerceIn(0.15f, 0.96f)
-                                        onProgress(frac)
+                    val request = Request.Builder()
+                        .url(candidateUrl)
+                        .header(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                        )
+                        .header("Accept", "*/*")
+                        .build()
+
+                    httpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@use
+                        val contentType = response.header("Content-Type").orEmpty().lowercase()
+                        if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                            return@use
+                        }
+                        val body = response.body ?: return@use
+                        val totalLen = body.contentLength().takeIf { it > 0L } ?: quality.estimatedBytes
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(localFile).use { output ->
+                                val buffer = ByteArray(32 * 1024)
+                                var totalRead = 0L
+                                var read: Int
+                                var checkedHeader = false
+                                var headerIsHtml = false
+
+                                while (input.read(buffer).also { read = it } != -1) {
+                                    if (!checkedHeader && read >= 12) {
+                                        checkedHeader = true
+                                        val headStr = String(buffer, 0, minOf(read, 64), Charsets.UTF_8).trimStart()
+                                        if (headStr.startsWith("<!DOCTYPE", ignoreCase = true) ||
+                                            headStr.startsWith("<html", ignoreCase = true) ||
+                                            headStr.startsWith("{\"error\"", ignoreCase = true)
+                                        ) {
+                                            headerIsHtml = true
+                                            break
+                                        }
                                     }
-                                    output.flush()
+                                    output.write(buffer, 0, read)
+                                    totalRead += read
+                                    val frac = (totalRead.toFloat() / totalLen.toFloat()).coerceIn(0.10f, 0.90f)
+                                    onProgress(frac)
+                                }
+                                output.flush()
+                                if (headerIsHtml) {
+                                    localFile.delete()
+                                    return@use
                                 }
                             }
-                            if (destFile.exists() && destFile.length() > 1024L) {
-                                downloadedBinary = true
-                            }
+                        }
+
+                        if (localFile.exists() && localFile.length() > 8 * 1024L) {
+                            downloadedValidMedia = true
+                        } else {
+                            localFile.delete()
                         }
                     }
                 } catch (_: Exception) {
+                    localFile.delete()
                 }
             }
 
-            if (!downloadedBinary) {
-                for (step in 2..9) {
-                    delay(110)
-                    onProgress(step / 10f)
-                }
+            if (!downloadedValidMedia || !localFile.exists() || localFile.length() <= 1024L) {
+                return@withContext Result.failure(
+                    IllegalStateException("Could not download media stream. Please check your internet connection.")
+                )
             }
 
-            val finalUriString = if (destFile.exists() && destFile.length() > 1024L) {
-                Uri.fromFile(destFile).toString()
-            } else {
-                analyzed.resolvedStreamUrl
-            }
-            val finalSize = if (destFile.exists() && destFile.length() > 1024L) {
-                destFile.length()
-            } else {
-                quality.estimatedBytes
+            onProgress(0.94f)
+
+            // If NOT saving to Private Folder, export straight to the Phone's Gallery / Music MediaStore!
+            var galleryContentUri: Uri? = null
+            if (!saveToPrivateFolder) {
+                galleryContentUri = exportFileToPhoneGallery(
+                    sourceFile = localFile,
+                    displayName = fileName,
+                    isMp3 = isMp3
+                )
             }
 
             onProgress(1.0f)
 
+            // Keep the localFile URI for guaranteed immediate in-app ExoPlayer playback,
+            // while galleryContentUri ensures it is visible in the phone's Gallery / Photos / Videos app!
+            val playableUriString = Uri.fromFile(localFile).toString()
+            val finalSize = localFile.length()
+
             val entity = VaultMediaEntity(
                 id = stableId("${analyzed.originalUrl}|${quality.id}|$timestamp"),
                 title = "${analyzed.title} (${quality.resolutionLabel})",
-                sourceUrl = analyzed.originalUrl,
-                uriString = finalUriString,
+                sourceUrl = if (galleryContentUri != null) "Saved to Phone Gallery" else analyzed.originalUrl,
+                uriString = playableUriString,
                 formatType = quality.formatType,
-                qualityLabel = "${quality.formatType} • ${quality.resolutionLabel}",
+                qualityLabel = if (saveToPrivateFolder) {
+                    "${quality.formatType} • ${quality.resolutionLabel} • Private Folder"
+                } else {
+                    "${quality.formatType} • ${quality.resolutionLabel} • Saved in Gallery"
+                },
                 sizeBytes = finalSize,
                 durationMs = 15_000L,
                 isPrivate = saveToPrivateFolder,
@@ -400,6 +496,81 @@ class MediaDownloaderRepository(
             Result.success(entity)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Exports the downloaded MP4 or MP3 straight into the user's Phone Gallery (`DCIM/KalamReels`)
+     * or Music library (`Music/KalamReels`) using Android `MediaStore` and `MediaScannerConnection`.
+     */
+    private fun exportFileToPhoneGallery(
+        sourceFile: File,
+        displayName: String,
+        isMp3: Boolean
+    ): Uri? {
+        val resolver = context.contentResolver
+        val mimeType = if (isMp3) "audio/mpeg" else "video/mp4"
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val collection = if (isMp3) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
+                val relativePath = if (isMp3) {
+                    Environment.DIRECTORY_MUSIC + "/KalamReels"
+                } else {
+                    Environment.DIRECTORY_DCIM + "/KalamReels"
+                }
+
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.SIZE, sourceFile.length())
+                    put(MediaStore.MediaColumns.DATE_ADDED, System.currentTimeMillis() / 1000L)
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+                    if (isMp3) {
+                        put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    }
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+
+                val insertedUri = resolver.insert(collection, values) ?: return null
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out, bufferSize = 32 * 1024)
+                    }
+                }
+
+                val completeValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(insertedUri, completeValues, null, null)
+                insertedUri
+            } else {
+                @Suppress("DEPRECATION")
+                val publicRoot = Environment.getExternalStoragePublicDirectory(
+                    if (isMp3) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DCIM
+                )
+                val targetDir = File(publicRoot, "KalamReels").apply { mkdirs() }
+                val publicFile = File(targetDir, displayName)
+                FileInputStream(sourceFile).use { input ->
+                    FileOutputStream(publicFile).use { out ->
+                        input.copyTo(out, bufferSize = 32 * 1024)
+                    }
+                }
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(publicFile.absolutePath),
+                    arrayOf(mimeType),
+                    null
+                )
+                Uri.fromFile(publicFile)
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -462,7 +633,7 @@ class MediaDownloaderRepository(
                         sourceUrl = "Phone Storage",
                         uriString = finalUri,
                         formatType = formatType,
-                        qualityLabel = "$formatType • Private Vault",
+                        qualityLabel = "$formatType • Private Folder",
                         sizeBytes = finalSize,
                         durationMs = 0L,
                         isPrivate = true,

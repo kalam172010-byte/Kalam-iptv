@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,18 +23,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLink
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,9 +72,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.data.local.VaultMediaEntity
 import com.example.data.repository.IptvRepository
 import com.example.ui.theme.AmoledBg
 import com.example.ui.theme.AppThemeMode
@@ -83,11 +102,24 @@ fun SettingsScreen(
     channelCount: Int,
     lastSyncedAt: Long,
     isRefreshing: Boolean,
+    privateVaultItems: List<VaultMediaEntity>,
+    isPrivatePasswordSet: Boolean,
+    isPrivateVaultUnlocked: Boolean,
+    privateVaultHint: String,
+    vaultError: String?,
     onSelectTheme: (AppThemeMode) -> Unit,
     onSaveStreamingLink: (url: String, customTitle: String) -> Unit,
     onResetDefaultTamilPlaylist: () -> Unit,
     onRefreshPlaylist: () -> Unit,
     onClearHistory: () -> Unit,
+    onSetupVaultPassword: (String, String, String) -> Unit,
+    onUnlockVault: (String) -> Unit,
+    onLockVault: () -> Unit,
+    onChangeVaultPassword: (String, String, String) -> Unit,
+    onImportToPrivateVault: (List<Uri>) -> Unit,
+    onPlayPrivateItem: (VaultMediaEntity) -> Unit,
+    onToggleItemPrivate: (VaultMediaEntity) -> Unit,
+    onDeletePrivateItem: (VaultMediaEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val kalam = LocalKalamColors.current
@@ -100,12 +132,33 @@ fun SettingsScreen(
         mutableStateOf(customStreamTitle)
     }
 
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+
+    val privateFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onImportToPrivateVault(uris)
+        }
+    }
+
     val formattedSync = remember(lastSyncedAt) {
         if (lastSyncedAt <= 0L) {
             null
         } else {
             SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault()).format(Date(lastSyncedAt))
         }
+    }
+
+    if (showChangePasswordDialog) {
+        ChangePrivateFolderPasswordModal(
+            errorText = vaultError,
+            onConfirm = { oldPass, newPass, hint ->
+                onChangeVaultPassword(oldPass, newPass, hint)
+                showChangePasswordDialog = false
+            },
+            onDismiss = { showChangePasswordDialog = false }
+        )
     }
 
     Column(
@@ -127,7 +180,34 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // 1. Add Your Streaming Link (Set as Default & Load to Home)
+            // 1. Password-Protected Private Folder (Inside Settings Option as requested!)
+            item(key = "private_folder_settings_section") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.private_vault_title),
+                    icon = if (isPrivateVaultUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                    accent = kalam.neonPurple
+                ) {
+                    SettingsPrivateFolderContent(
+                        privateVaultItems = privateVaultItems,
+                        isPrivatePasswordSet = isPrivatePasswordSet,
+                        isPrivateVaultUnlocked = isPrivateVaultUnlocked,
+                        privateVaultHint = privateVaultHint,
+                        vaultError = vaultError,
+                        onSetupPassword = onSetupVaultPassword,
+                        onUnlockVault = onUnlockVault,
+                        onLockVault = onLockVault,
+                        onOpenChangePassword = { showChangePasswordDialog = true },
+                        onAddFilesFromPhone = {
+                            privateFilePicker.launch(arrayOf("video/*", "audio/*", "image/*"))
+                        },
+                        onPlayMediaItem = onPlayPrivateItem,
+                        onToggleItemPrivate = onToggleItemPrivate,
+                        onDeleteItem = onDeletePrivateItem
+                    )
+                }
+            }
+
+            // 2. Add Your Streaming Link (Set as Default & Load to Home)
             item(key = "add_streaming_link_section") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_add_streaming_link),
@@ -135,7 +215,6 @@ fun SettingsScreen(
                     accent = kalam.neonCyan
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Active Source Status Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -189,7 +268,6 @@ fun SettingsScreen(
                             color = kalam.subtleText
                         )
 
-                        // Streaming URL Input Field
                         OutlinedTextField(
                             value = linkInput,
                             onValueChange = { linkInput = it },
@@ -240,7 +318,6 @@ fun SettingsScreen(
                                 .testTag("settings_streaming_link_input")
                         )
 
-                        // Optional Custom Channel Name (used when user pastes a direct single .m3u8 live stream link)
                         OutlinedTextField(
                             value = titleInput,
                             onValueChange = { titleInput = it },
@@ -270,7 +347,6 @@ fun SettingsScreen(
                                 .testTag("settings_custom_title_input")
                         )
 
-                        // Primary CTA: Set as Default & Load Channels (Navigates to Home on success)
                         Button(
                             onClick = {
                                 onSaveStreamingLink(linkInput, titleInput)
@@ -305,7 +381,6 @@ fun SettingsScreen(
                             }
                         }
 
-                        // Sync metadata & Refresh / Reset row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -415,7 +490,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. App Theme Selection
+            // 3. App Theme Selection
             item(key = "theme_section") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_appearance),
@@ -457,7 +532,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Brand / About Card
+            // 4. Brand / About Card
             item(key = "about_section") {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -515,6 +590,458 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = kalam.subtleText
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPrivateFolderContent(
+    privateVaultItems: List<VaultMediaEntity>,
+    isPrivatePasswordSet: Boolean,
+    isPrivateVaultUnlocked: Boolean,
+    privateVaultHint: String,
+    vaultError: String?,
+    onSetupPassword: (String, String, String) -> Unit,
+    onUnlockVault: (String) -> Unit,
+    onLockVault: () -> Unit,
+    onOpenChangePassword: () -> Unit,
+    onAddFilesFromPhone: () -> Unit,
+    onPlayMediaItem: (VaultMediaEntity) -> Unit,
+    onToggleItemPrivate: (VaultMediaEntity) -> Unit,
+    onDeleteItem: (VaultMediaEntity) -> Unit
+) {
+    val kalam = LocalKalamColors.current
+
+    when {
+        !isPrivatePasswordSet -> {
+            var pass by rememberSaveable { mutableStateOf("") }
+            var confirmPass by rememberSaveable { mutableStateOf("") }
+            var hint by rememberSaveable { mutableStateOf("") }
+            var showPass by remember { mutableStateOf(false) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.private_vault_setup_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kalam.subtleText
+                )
+
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text(stringResource(R.string.private_vault_password_label)) },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            Icon(
+                                imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_vault_setup_password_input")
+                )
+
+                OutlinedTextField(
+                    value = confirmPass,
+                    onValueChange = { confirmPass = it },
+                    label = { Text(stringResource(R.string.private_vault_confirm_label)) },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_vault_setup_confirm_input")
+                )
+
+                OutlinedTextField(
+                    value = hint,
+                    onValueChange = { hint = it },
+                    label = { Text(stringResource(R.string.private_vault_hint_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!vaultError.isNullOrBlank()) {
+                    Text(
+                        text = vaultError,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Button(
+                    onClick = { onSetupPassword(pass, confirmPass, hint) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kalam.neonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_vault_create_button")
+                ) {
+                    Icon(imageVector = Icons.Filled.Key, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.private_vault_create_button),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+
+        !isPrivateVaultUnlocked -> {
+            var pass by rememberSaveable { mutableStateOf("") }
+            var showPass by remember { mutableStateOf(false) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.private_vault_unlock_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kalam.subtleText
+                )
+
+                if (privateVaultHint.isNotBlank()) {
+                    Text(
+                        text = "Hint: $privateVaultHint",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = kalam.neonCyan
+                    )
+                }
+
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text(stringResource(R.string.private_vault_enter_password)) },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            Icon(
+                                imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_vault_unlock_input")
+                )
+
+                if (!vaultError.isNullOrBlank()) {
+                    Text(
+                        text = vaultError,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Button(
+                    onClick = { onUnlockVault(pass) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kalam.neonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_vault_unlock_button")
+                ) {
+                    Icon(imageVector = Icons.Filled.LockOpen, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.private_vault_unlock_button),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+
+        else -> {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${privateVaultItems.size} Private File(s) • Unlocked",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = kalam.neonCyan
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onOpenChangePassword) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = null,
+                                tint = kalam.neonCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Password",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = kalam.neonCyan
+                            )
+                        }
+                        TextButton(onClick = onLockVault) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = kalam.neonPurple,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Lock",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = kalam.neonPurple
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onAddFilesFromPhone,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kalam.neonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_vault_add_files_button")
+                ) {
+                    Icon(imageVector = Icons.Filled.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.private_vault_add_files),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                if (privateVaultItems.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.private_vault_empty_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = kalam.subtleText
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        privateVaultItems.forEach { item ->
+                            SettingsPrivateVaultItemRow(
+                                item = item,
+                                onPlay = { onPlayMediaItem(item) },
+                                onRestorePublic = { onToggleItemPrivate(item) },
+                                onDelete = { onDeleteItem(item) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPrivateVaultItemRow(
+    item: VaultMediaEntity,
+    onPlay: () -> Unit,
+    onRestorePublic: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    val isMp3 = item.formatType.equals("MP3", ignoreCase = true)
+    val isPhoto = item.formatType.equals("PHOTO", ignoreCase = true)
+    val accent = when {
+        isMp3 -> kalam.neonPurple
+        isPhoto -> Color(0xFF10B981)
+        else -> kalam.neonCyan
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onPlay),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when {
+                        isMp3 -> Icons.Filled.AudioFile
+                        isPhoto -> Icons.Filled.Image
+                        else -> Icons.Filled.VideoFile
+                    },
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.qualityLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    maxLines = 1
+                )
+            }
+
+            IconButton(
+                onClick = onPlay,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Play",
+                    tint = kalam.neonCyan
+                )
+            }
+
+            IconButton(
+                onClick = onRestorePublic,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LockOpen,
+                    contentDescription = "Move out of Private Folder",
+                    tint = kalam.subtleText
+                )
+            }
+
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangePrivateFolderPasswordModal(
+    errorText: String?,
+    onConfirm: (currentPass: String, newPass: String, hint: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    var currentPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, kalam.neonPurple.copy(alpha = 0.6f))
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.private_vault_change_password),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                OutlinedTextField(
+                    value = currentPass,
+                    onValueChange = { currentPass = it },
+                    label = { Text("Current Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = newPass,
+                    onValueChange = { newPass = it },
+                    label = { Text("New Password (4+ chars)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = hint,
+                    onValueChange = { hint = it },
+                    label = { Text(stringResource(R.string.private_vault_hint_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = kalam.subtleText)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onConfirm(currentPass, newPass, hint) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = kalam.neonPurple,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Save Password")
                     }
                 }
             }
