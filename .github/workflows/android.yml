@@ -69,7 +69,27 @@ jobs:
           [ -f .env.example ] || echo "# Default secrets" > .env.example
           gradle :app:assembleDebug --no-daemon --max-workers=1
           mkdir -p dist
-          find . -path "*/outputs/apk/debug/*.apk" -exec cp {} dist/Kalam-IPTV.apk \;
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Kalam-IPTV-unaligned.apk
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ZIPALIGN=$(find "$SDK_DIR/build-tools" -name "zipalign" -type f 2>/dev/null | sort | tail -n 1 || true)
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" -type f 2>/dev/null | sort | tail -n 1 || true)
+          if [ -n "$ZIPALIGN" ] && [ -n "$APKSIGNER" ]; then
+            "$ZIPALIGN" -f -p 4 dist/Kalam-IPTV-unaligned.apk dist/Kalam-IPTV.apk
+            rm -f dist/Kalam-IPTV-unaligned.apk
+            "$APKSIGNER" sign \
+              --ks debug.keystore \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              dist/Kalam-IPTV.apk
+            rm -f dist/Kalam-IPTV.apk.idsig
+            "$APKSIGNER" verify --verbose dist/Kalam-IPTV.apk
+          else
+            mv dist/Kalam-IPTV-unaligned.apk dist/Kalam-IPTV.apk
+          fi
           ls -lh dist/
 
       - name: Upload KALAM IPTV APK
