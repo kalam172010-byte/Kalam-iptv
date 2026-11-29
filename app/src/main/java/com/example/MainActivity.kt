@@ -49,23 +49,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
+import androidx.navigation.navArgument
 import com.example.data.local.KalamDatabase
 import com.example.data.preferences.AppPreferences
 import com.example.data.repository.IptvRepository
-import com.example.ui.navigation.CategoriesRoute
-import com.example.ui.navigation.FavoritesRoute
-import com.example.ui.navigation.HomeRoute
-import com.example.ui.navigation.LiveTvRoute
-import com.example.ui.navigation.PlayerRoute
-import com.example.ui.navigation.SettingsRoute
-import com.example.ui.navigation.SplashRoute
+import com.example.ui.navigation.Routes
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
@@ -77,11 +71,9 @@ import com.example.ui.theme.KalamIptvTheme
 import com.example.ui.theme.LocalKalamColors
 import com.example.ui.viewmodel.IptvViewModel
 import com.example.ui.viewmodel.IptvViewModelFactory
-import kotlin.reflect.KClass
 
 private data class TopLevelDestination(
-    val route: Any,
-    val routeClass: KClass<*>,
+    val route: String,
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
@@ -90,40 +82,35 @@ private data class TopLevelDestination(
 
 private val TopLevelDestinations = listOf(
     TopLevelDestination(
-        route = HomeRoute,
-        routeClass = HomeRoute::class,
+        route = Routes.HOME,
         labelRes = R.string.nav_home,
         selectedIcon = Icons.Filled.Home,
         unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_home"
     ),
     TopLevelDestination(
-        route = LiveTvRoute,
-        routeClass = LiveTvRoute::class,
+        route = Routes.LIVE_TV,
         labelRes = R.string.nav_live_tv,
         selectedIcon = Icons.Filled.LiveTv,
         unselectedIcon = Icons.Outlined.LiveTv,
         testTag = "nav_live_tv"
     ),
     TopLevelDestination(
-        route = CategoriesRoute,
-        routeClass = CategoriesRoute::class,
+        route = Routes.CATEGORIES,
         labelRes = R.string.nav_categories,
         selectedIcon = Icons.Filled.Category,
         unselectedIcon = Icons.Outlined.Category,
         testTag = "nav_categories"
     ),
     TopLevelDestination(
-        route = FavoritesRoute,
-        routeClass = FavoritesRoute::class,
+        route = Routes.FAVORITES,
         labelRes = R.string.nav_favorites,
         selectedIcon = Icons.Filled.Favorite,
         unselectedIcon = Icons.Outlined.FavoriteBorder,
         testTag = "nav_favorites"
     ),
     TopLevelDestination(
-        route = SettingsRoute,
-        routeClass = SettingsRoute::class,
+        route = Routes.SETTINGS,
         labelRes = R.string.nav_settings,
         selectedIcon = Icons.Filled.Settings,
         unselectedIcon = Icons.Outlined.Settings,
@@ -188,12 +175,12 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentDestination = backStackEntry?.destination
-    val showChrome = currentDestination != null &&
-        !currentDestination.hasRoute(SplashRoute::class) &&
-        !currentDestination.hasRoute(PlayerRoute::class)
+    val currentRoute = backStackEntry?.destination?.route
+    val showChrome = currentRoute != null &&
+        currentRoute != Routes.SPLASH &&
+        !currentRoute.startsWith(Routes.PLAYER_BASE)
 
-    fun navigateTopLevel(route: Any) {
+    fun navigateTopLevel(route: String) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -204,7 +191,7 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
     }
 
     fun openChannelPlayer(channelId: String) {
-        navController.navigate(PlayerRoute(channelId = channelId))
+        navController.navigate(Routes.playerRoute(channelId))
     }
 
     BoxWithConstraints(
@@ -226,7 +213,7 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                         tonalElevation = 0.dp
                     ) {
                         TopLevelDestinations.forEach { dest ->
-                            val selected = currentDestination?.hasRoute(dest.routeClass) == true
+                            val selected = currentRoute == dest.route
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { navigateTopLevel(dest.route) },
@@ -268,7 +255,7 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         TopLevelDestinations.forEach { dest ->
-                            val selected = currentDestination?.hasRoute(dest.routeClass) == true
+                            val selected = currentRoute == dest.route
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateTopLevel(dest.route) },
@@ -305,21 +292,21 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = SplashRoute,
+                        startDestination = Routes.SPLASH,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        composable<SplashRoute> {
+                        composable(Routes.SPLASH) {
                             SplashScreen(
                                 onFinished = {
-                                    navController.navigate(HomeRoute) {
-                                        popUpTo(SplashRoute) { inclusive = true }
+                                    navController.navigate(Routes.HOME) {
+                                        popUpTo(Routes.SPLASH) { inclusive = true }
                                         launchSingleTop = true
                                     }
                                 }
                             )
                         }
 
-                        composable<HomeRoute> {
+                        composable(Routes.HOME) {
                             HomeScreen(
                                 playlistState = playlistState,
                                 totalChannelsCount = allChannels.size,
@@ -331,17 +318,17 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onCategoryClick = { category ->
                                     viewModel.selectLiveCategory(category)
-                                    navigateTopLevel(LiveTvRoute)
+                                    navigateTopLevel(Routes.LIVE_TV)
                                 },
                                 onOpenLiveTv = {
                                     viewModel.selectLiveCategory(null)
-                                    navigateTopLevel(LiveTvRoute)
+                                    navigateTopLevel(Routes.LIVE_TV)
                                 },
                                 onRefresh = { viewModel.refreshPlaylist(showFeedback = true) }
                             )
                         }
 
-                        composable<LiveTvRoute> {
+                        composable(Routes.LIVE_TV) {
                             LiveTvScreen(
                                 playlistState = playlistState,
                                 channels = filteredLiveChannels,
@@ -356,7 +343,7 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                             )
                         }
 
-                        composable<CategoriesRoute> {
+                        composable(Routes.CATEGORIES) {
                             CategoriesScreen(
                                 playlistState = playlistState,
                                 allChannels = allChannels,
@@ -369,16 +356,16 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                             )
                         }
 
-                        composable<FavoritesRoute> {
+                        composable(Routes.FAVORITES) {
                             FavoritesScreen(
                                 favoriteChannels = favoriteChannels,
                                 onChannelClick = { channel -> openChannelPlayer(channel.id) },
                                 onToggleFavorite = viewModel::toggleFavorite,
-                                onBrowseLiveTv = { navigateTopLevel(LiveTvRoute) }
+                                onBrowseLiveTv = { navigateTopLevel(Routes.LIVE_TV) }
                             )
                         }
 
-                        composable<SettingsRoute> {
+                        composable(Routes.SETTINGS) {
                             SettingsScreen(
                                 themeMode = themeMode,
                                 activeStreamingUrl = activeStreamingUrl,
@@ -392,14 +379,14 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                                         url = url,
                                         customTitle = customTitle,
                                         onLoadedSuccess = {
-                                            navigateTopLevel(HomeRoute)
+                                            navigateTopLevel(Routes.HOME)
                                         }
                                     )
                                 },
                                 onResetDefaultTamilPlaylist = {
                                     viewModel.resetToDefaultTamilPlaylist(
                                         onLoadedSuccess = {
-                                            navigateTopLevel(HomeRoute)
+                                            navigateTopLevel(Routes.HOME)
                                         }
                                     )
                                 },
@@ -408,10 +395,19 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                             )
                         }
 
-                        composable<PlayerRoute> { entry ->
-                            val args = entry.toRoute<PlayerRoute>()
+                        composable(
+                            route = Routes.PLAYER_ROUTE,
+                            arguments = listOf(
+                                navArgument(Routes.PLAYER_ARG_CHANNEL_ID) {
+                                    type = NavType.StringType
+                                }
+                            )
+                        ) { entry ->
+                            val channelId = entry.arguments
+                                ?.getString(Routes.PLAYER_ARG_CHANNEL_ID)
+                                .orEmpty()
                             VideoPlayerScreen(
-                                initialChannelId = args.channelId,
+                                initialChannelId = channelId,
                                 allChannels = allChannels,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onRecordWatched = viewModel::recordChannelWatched,
