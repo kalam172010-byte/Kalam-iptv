@@ -7,10 +7,13 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -28,7 +31,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,13 +54,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -109,17 +112,41 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.LocalMediaItem
 import com.example.data.model.LocalMediaType
+import com.example.ui.components.AudioBoostPreset
+import com.example.ui.components.AudioTrackOption
+import com.example.ui.components.DraggablePopupVideoOverlay
+import com.example.ui.components.ProAspectRatioMode
+import com.example.ui.components.ProAudioLanguageDialog
+import com.example.ui.components.ProPlaybackSpeedDialog
+import com.example.ui.components.ProPlayerQuickToolbar
+import com.example.ui.components.ProScreenLockOverlay
+import com.example.ui.components.ProStreamDecoderInfoDialog
+import com.example.ui.components.ProSubtitlesSettingsDialog
+import com.example.ui.components.ProVideoGestureSurface
+import com.example.ui.components.RememberAudioLoudnessEnhancer
+import com.example.ui.components.SubtitleColorPreset
+import com.example.ui.components.SubtitleSizePreset
+import com.example.ui.components.SubtitleTrackOption
+import com.example.ui.components.applySubtitleStylingToPlayerView
+import com.example.ui.components.enterSystemPictureInPicture
+import com.example.ui.components.extractAudioTracks
+import com.example.ui.components.extractSubtitleTracks
+import com.example.ui.components.selectAudioTrack
+import com.example.ui.components.selectSubtitleTrack
 import com.example.ui.theme.LocalKalamColors
 import kotlinx.coroutines.delay
 
@@ -144,7 +171,7 @@ fun LocalMediaPlayerScreen(
     val isAudio = currentItem?.mediaType == LocalMediaType.AUDIO
     val isPhoto = currentItem?.mediaType == LocalMediaType.PHOTO
 
-    // Keep Next/Prev navigation within the same media type (or all items if only one exists)
+    // Keep Next/Prev navigation within the same media type
     val sameTypeQueue = remember(allMediaItems, currentItem?.mediaType) {
         val type = currentItem?.mediaType
         val filtered = if (type != null) allMediaItems.filter { it.mediaType == type } else allMediaItems
@@ -165,7 +192,46 @@ fun LocalMediaPlayerScreen(
     var isSeeking by remember { mutableStateOf(false) }
     var repeatOne by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+
+    // MX Player / VLC Pro Video States
+    var isLocked by remember { mutableStateOf(false) }
+    var showUnlockButton by remember { mutableStateOf(false) }
+    var isPopupMode by remember { mutableStateOf(false) }
+    var aspectMode by remember { mutableStateOf(ProAspectRatioMode.FIT) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var audioBoost by remember { mutableStateOf(AudioBoostPreset.NORMAL) }
+    var subtitlesEnabled by remember { mutableStateOf(true) }
+    var subtitleSizePreset by remember { mutableStateOf(SubtitleSizePreset.NORMAL) }
+    var subtitleColorPreset by remember { mutableStateOf(SubtitleColorPreset.MX_YELLOW) }
+    var externalSubtitleUri by remember(currentMediaId) { mutableStateOf<Uri?>(null) }
+    var externalSubtitleName by remember(currentMediaId) { mutableStateOf<String?>(null) }
+
+    var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
+    var subtitleTracks by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
+
+    var showSubtitlesDialog by remember { mutableStateOf(false) }
+    var showAudioLanguageDialog by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showDecoderInfoDialog by remember { mutableStateOf(false) }
+
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var pointAMs by remember(currentMediaId) { mutableStateOf<Long?>(null) }
+    var pointBMs by remember(currentMediaId) { mutableStateOf<Long?>(null) }
+
+    var proBannerText by remember { mutableStateOf<String?>(null) }
+    var proBannerTrigger by remember { mutableIntStateOf(0) }
+
+    fun showProBanner(msg: String) {
+        proBannerText = msg
+        proBannerTrigger++
+    }
+
+    LaunchedEffect(proBannerTrigger) {
+        if (proBannerText != null) {
+            delay(1800)
+            proBannerText = null
+        }
+    }
 
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -188,11 +254,47 @@ fun LocalMediaPlayerScreen(
         }
     }
 
+    RememberAudioLoudnessEnhancer(exoPlayer = exoPlayer, boostPreset = audioBoost)
+
+    // External Subtitle (.SRT / .VTT) File Picker
+    val subtitleFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            externalSubtitleUri = uri
+            var displayName = "External Subtitle.srt"
+            try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx != -1) displayName = c.getString(idx).orEmpty().ifBlank { displayName }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            externalSubtitleName = displayName
+            subtitlesEnabled = true
+            showProBanner("Subtitle loaded: $displayName")
+        }
+    }
+
     fun switchRelative(delta: Int) {
         if (sameTypeQueue.size <= 1) return
         val next = (currentIndexInType + delta + sameTypeQueue.size) % sameTypeQueue.size
         currentMediaId = sameTypeQueue[next].id
         controlsVisible = true
+    }
+
+    fun seekByDelta(deltaMs: Long) {
+        val current = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val dur = exoPlayer.duration
+        val target = if (dur > 0L) {
+            (current + deltaMs).coerceIn(0L, dur)
+        } else {
+            (current + deltaMs).coerceAtLeast(0L)
+        }
+        exoPlayer.seekTo(target)
+        currentPositionMs = target
     }
 
     DisposableEffect(exoPlayer) {
@@ -205,9 +307,16 @@ fun LocalMediaPlayerScreen(
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    audioTracks = extractAudioTracks(exoPlayer.currentTracks)
+                    subtitleTracks = extractSubtitleTracks(exoPlayer.currentTracks)
                 } else if (playbackState == Player.STATE_ENDED && !repeatOne && sameTypeQueue.size > 1) {
                     switchRelative(1)
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                audioTracks = extractAudioTracks(tracks)
+                subtitleTracks = extractSubtitleTracks(tracks)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -222,10 +331,11 @@ fun LocalMediaPlayerScreen(
         }
     }
 
-    LaunchedEffect(currentItem?.uriString, currentItem?.mediaType) {
+    LaunchedEffect(currentItem?.uriString, currentItem?.mediaType, externalSubtitleUri) {
         val item = currentItem ?: return@LaunchedEffect
         playbackError = null
-        currentPositionMs = 0L
+        val savedPos = if (externalSubtitleUri != null) exoPlayer.currentPosition.coerceAtLeast(0L) else 0L
+        currentPositionMs = savedPos
         durationMs = item.durationMs.coerceAtLeast(0L)
         onRecordPlayed(item.id)
 
@@ -233,16 +343,40 @@ fun LocalMediaPlayerScreen(
         exoPlayer.clearMediaItems()
 
         if (item.mediaType != LocalMediaType.PHOTO) {
-            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(item.uriString)))
+            val builder = MediaItem.Builder().setUri(Uri.parse(item.uriString))
+            val subUri = externalSubtitleUri
+            if (subUri != null) {
+                val mime = if (externalSubtitleName.orEmpty().endsWith(".vtt", true)) {
+                    MimeTypes.TEXT_VTT
+                } else {
+                    MimeTypes.APPLICATION_SUBRIP
+                }
+                val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                    .setMimeType(mime)
+                    .setLanguage("ta")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                builder.setSubtitleConfigurations(listOf(subConfig))
+            }
+
+            exoPlayer.setMediaItem(builder.build())
             exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
             exoPlayer.volume = if (isMuted) 0f else volume
             exoPlayer.playWhenReady = true
             exoPlayer.prepare()
+            if (savedPos > 0L) {
+                exoPlayer.seekTo(savedPos)
+            }
         }
     }
 
     LaunchedEffect(repeatOne) {
         exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    LaunchedEffect(playbackSpeed) {
+        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
     }
 
     LaunchedEffect(volume, isMuted) {
@@ -254,37 +388,68 @@ fun LocalMediaPlayerScreen(
         }
     }
 
-    // Smooth playback position ticker for audio & video
-    LaunchedEffect(exoPlayer, currentItem?.id, isPhoto) {
+    // Smooth playback position ticker & A-B Repeat Loop Check
+    LaunchedEffect(exoPlayer, currentItem?.id, isPhoto, pointAMs, pointBMs) {
         if (isPhoto) return@LaunchedEffect
         while (true) {
             if (!isSeeking) {
-                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                currentPositionMs = pos
                 val playerDur = exoPlayer.duration
                 if (playerDur > 0L) {
                     durationMs = playerDur
+                }
+                val a = pointAMs
+                val b = pointBMs
+                if (a != null && b != null && b > a && pos >= b) {
+                    exoPlayer.seekTo(a)
                 }
             }
             delay(350)
         }
     }
 
+    // Sleep Timer Countdown
+    LaunchedEffect(sleepTimerMinutes) {
+        if (sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes * 60_000L)
+            exoPlayer.pause()
+            sleepTimerMinutes = 0
+            showProBanner("Sleep timer ended • Playback paused")
+        }
+    }
+
+    // Auto-hide Unlock pill after 3 seconds when locked
+    LaunchedEffect(showUnlockButton, isLocked) {
+        if (isLocked && showUnlockButton) {
+            delay(3000)
+            showUnlockButton = false
+        }
+    }
+
     // Auto-hide video HUD controls
-    LaunchedEffect(controlsVisible, isPlaying, isAudio, isPhoto) {
-        if (!isAudio && !isPhoto && controlsVisible && isPlaying && playbackError == null) {
-            delay(4000)
+    LaunchedEffect(controlsVisible, isPlaying, isAudio, isPhoto, isLocked) {
+        if (!isLocked && !isAudio && !isPhoto && controlsVisible && isPlaying && playbackError == null) {
+            delay(4500)
             controlsVisible = false
         }
     }
 
-    // Lifecycle pause/resume for video
+    // Lifecycle pause/resume for video (don't pause when entering system PiP)
     DisposableEffect(lifecycleOwner, exoPlayer, isAudio, isPhoto) {
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    wasPlaying = exoPlayer.playWhenReady
-                    if (!isAudio && !isPhoto) exoPlayer.pause()
+                    val inPip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                        activity?.isInPictureInPictureMode == true
+                    } else {
+                        false
+                    }
+                    if (!inPip) {
+                        wasPlaying = exoPlayer.playWhenReady
+                        if (!isAudio && !isPhoto) exoPlayer.pause()
+                    }
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     if (wasPlaying && !isAudio && !isPhoto && playbackError == null) {
@@ -314,6 +479,9 @@ fun LocalMediaPlayerScreen(
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
                 WindowCompat.getInsetsController(window, window.decorView)
                     .show(WindowInsetsCompat.Type.systemBars())
             }
@@ -337,6 +505,15 @@ fun LocalMediaPlayerScreen(
     }
 
     fun handleBack() {
+        if (isLocked) {
+            showUnlockButton = true
+            showProBanner("Screen is locked. Tap Unlock first.")
+            return
+        }
+        if (isPopupMode) {
+            isPopupMode = false
+            return
+        }
         if (isFullScreenVideo) {
             isFullscreenForced = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -385,8 +562,79 @@ fun LocalMediaPlayerScreen(
 
     val safeDuration = durationMs.coerceAtLeast(1L)
     val sliderFraction = (currentPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val abRepeatLabel = remember(pointAMs, pointBMs) {
+        when {
+            pointAMs != null && pointBMs != null -> "A-B Loop ON"
+            pointAMs != null -> "Set Point B"
+            else -> null
+        }
+    }
 
-    Column(
+    // Pro Settings Dialogs
+    if (showSubtitlesDialog) {
+        ProSubtitlesSettingsDialog(
+            subtitleTracks = subtitleTracks,
+            subtitlesEnabled = subtitlesEnabled,
+            externalSubtitleName = externalSubtitleName,
+            sizePreset = subtitleSizePreset,
+            colorPreset = subtitleColorPreset,
+            onToggleEnabled = { enabled ->
+                subtitlesEnabled = enabled
+                if (!enabled) {
+                    selectSubtitleTrack(exoPlayer, null)
+                }
+            },
+            onSelectTrack = { track ->
+                selectSubtitleTrack(exoPlayer, track)
+                subtitleTracks = extractSubtitleTracks(exoPlayer.currentTracks)
+            },
+            onLoadExternalSubtitle = {
+                subtitleFilePicker.launch(arrayOf("*/*"))
+            },
+            onSelectSize = { subtitleSizePreset = it },
+            onSelectColor = { subtitleColorPreset = it },
+            onDismiss = { showSubtitlesDialog = false }
+        )
+    }
+
+    if (showAudioLanguageDialog) {
+        ProAudioLanguageDialog(
+            audioTracks = audioTracks,
+            audioBoost = audioBoost,
+            onSelectAudioTrack = { track ->
+                selectAudioTrack(exoPlayer, track)
+                audioTracks = extractAudioTracks(exoPlayer.currentTracks)
+                showProBanner("Audio Track: ${track.label}")
+            },
+            onSelectAudioBoost = { preset ->
+                audioBoost = preset
+                showProBanner("Audio Boost: ${preset.label}")
+            },
+            onDismiss = { showAudioLanguageDialog = false }
+        )
+    }
+
+    if (showSpeedDialog) {
+        ProPlaybackSpeedDialog(
+            currentSpeed = playbackSpeed,
+            onSelectSpeed = { spd ->
+                playbackSpeed = spd
+                showProBanner("Playback Speed: ${spd}x")
+            },
+            onDismiss = { showSpeedDialog = false }
+        )
+    }
+
+    if (showDecoderInfoDialog) {
+        ProStreamDecoderInfoDialog(
+            title = currentItem.title,
+            exoPlayer = exoPlayer,
+            audioBoost = audioBoost,
+            onDismiss = { showDecoderInfoDialog = false }
+        )
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (isAudio) MaterialTheme.colorScheme.background else Color.Black)
@@ -395,296 +643,530 @@ fun LocalMediaPlayerScreen(
             }
             .testTag("local_media_player_screen")
     ) {
-        if (isAudio) {
-            // MP3 Neon Audio Stage
-            Mp3AudioStage(
-                item = currentItem,
-                isPlaying = isPlaying,
-                playbackError = playbackError,
-                currentPositionMs = currentPositionMs,
-                durationMs = durationMs,
-                sliderFraction = sliderFraction,
-                repeatOne = repeatOne,
-                volume = volume,
-                isMuted = isMuted,
-                hasMultiple = sameTypeQueue.size > 1,
-                onBack = { handleBack() },
-                onSeekStart = { isSeeking = true },
-                onSeekChange = { frac ->
-                    isSeeking = true
-                    currentPositionMs = (frac * safeDuration).toLong()
-                },
-                onSeekFinish = {
-                    exoPlayer.seekTo(currentPositionMs)
-                    isSeeking = false
-                },
-                onRewind10 = {
-                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                },
-                onForward10 = {
-                    exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration))
-                },
-                onTogglePlayPause = {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                },
-                onPrev = { switchRelative(-1) },
-                onNext = { switchRelative(1) },
-                onToggleRepeat = { repeatOne = !repeatOne },
-                onToggleMute = { isMuted = !isMuted },
-                onVolumeChange = { newVol ->
-                    volume = newVol
-                    if (newVol > 0f && isMuted) isMuted = false
-                }
-            )
-        } else {
-            // MP4 Full-Screen Video Stage
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (isFullScreenVideo) {
-                            Modifier.fillMaxSize()
-                        } else {
-                            Modifier.aspectRatio(16f / 9f)
-                        }
-                    )
-                    .background(Color.Black)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        controlsVisible = !controlsVisible
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isAudio) {
+                // MP3 Neon Audio Stage
+                Mp3AudioStage(
+                    item = currentItem,
+                    isPlaying = isPlaying,
+                    playbackError = playbackError,
+                    currentPositionMs = currentPositionMs,
+                    durationMs = durationMs,
+                    sliderFraction = sliderFraction,
+                    repeatOne = repeatOne,
+                    volume = volume,
+                    isMuted = isMuted,
+                    hasMultiple = sameTypeQueue.size > 1,
+                    onBack = { handleBack() },
+                    onSeekStart = { isSeeking = true },
+                    onSeekChange = { frac ->
+                        isSeeking = true
+                        currentPositionMs = (frac * safeDuration).toLong()
+                    },
+                    onSeekFinish = {
+                        exoPlayer.seekTo(currentPositionMs)
+                        isSeeking = false
+                    },
+                    onRewind10 = {
+                        exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                    },
+                    onForward10 = {
+                        exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration))
+                    },
+                    onTogglePlayPause = {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    },
+                    onPrev = { switchRelative(-1) },
+                    onNext = { switchRelative(1) },
+                    onToggleRepeat = { repeatOne = !repeatOne },
+                    onToggleMute = { isMuted = !isMuted },
+                    onVolumeChange = { newVol ->
+                        volume = newVol
+                        if (newVol > 0f && isMuted) isMuted = false
                     }
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            keepScreenOn = true
-                            layoutParams = FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            player = exoPlayer
-                        }
-                    },
-                    update = { view ->
-                        view.player = exoPlayer
-                        view.resizeMode = resizeMode
-                    },
-                    modifier = Modifier.fillMaxSize()
                 )
-
-                if (playbackError != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0xEE080B14))
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Filled.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(34.dp)
+            } else if (!isPopupMode) {
+                // MP4 Pro Video Stage (MX Player / VLC features)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isFullScreenVideo) {
+                                Modifier.fillMaxSize()
+                            } else {
+                                Modifier.aspectRatio(16f / 9f)
+                            }
+                        )
+                        .background(Color.Black)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                keepScreenOn = true
+                                layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                player = exoPlayer
+                                applySubtitleStylingToPlayerView(
+                                    playerView = this,
+                                    enabled = subtitlesEnabled,
+                                    sizePreset = subtitleSizePreset,
+                                    colorPreset = subtitleColorPreset
+                                )
+                            }
+                        },
+                        update = { view ->
+                            view.player = exoPlayer
+                            view.resizeMode = aspectMode.resizeMode
+                            applySubtitleStylingToPlayerView(
+                                playerView = view,
+                                enabled = subtitlesEnabled,
+                                sizePreset = subtitleSizePreset,
+                                colorPreset = subtitleColorPreset
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Left Side Touch = -10s, Right Side Touch = +10s, Center Touch = Toggle HUD,
+                    // Left Vertical Swipe = Brightness, Right Vertical Swipe = Volume
+                    ProVideoGestureSurface(
+                        isLocked = isLocked,
+                        activity = activity,
+                        volume = volume,
+                        isMuted = isMuted,
+                        onVolumeChange = { newVol ->
+                            volume = newVol
+                            if (newVol > 0f && isMuted) isMuted = false
+                        },
+                        onSeekDeltaMs = { delta ->
+                            seekByDelta(delta)
+                        },
+                        onToggleControls = {
+                            controlsVisible = !controlsVisible
+                        },
+                        onLockedTap = {
+                            showUnlockButton = !showUnlockButton
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (playbackError != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xEE080B14))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Filled.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = playbackError.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    // Screen Lock Floating Unlock Pill
+                    ProScreenLockOverlay(
+                        visible = isLocked && showUnlockButton,
+                        onUnlock = {
+                            isLocked = false
+                            showUnlockButton = false
+                            controlsVisible = true
+                            showProBanner("Screen Unlocked")
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 18.dp)
+                    )
+
+                    // Pro Status Banner
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = proBannerText != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 56.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xE6080B14),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, kalam.neonCyan)
+                        ) {
                             Text(
-                                text = playbackError.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = proBannerText.orEmpty(),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = Color.White,
-                                textAlign = TextAlign.Center
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
                     }
-                }
 
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible && playbackError == null,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xCC080B14),
-                                        Color(0x28080B14),
-                                        Color(0xE0080B14)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = if (isFullScreenVideo) 20.dp else 8.dp, vertical = 6.dp)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !isLocked && controlsVisible && playbackError == null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        // Top Bar
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = { handleBack() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("local_player_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                    tint = Color.White
-                                )
-                            }
-                            Text(
-                                text = currentItem.title,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    resizeMode = when (resizeMode) {
-                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AspectRatio,
-                                    contentDescription = stringResource(R.string.cd_aspect_ratio),
-                                    tint = Color.White
-                                )
-                            }
-                        }
-
-                        // Center Controls (-10s / Play-Pause / +10s)
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(20.dp)
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                                    controlsVisible = true
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Replay10,
-                                    contentDescription = stringResource(R.string.cd_rewind_10),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(58.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xDD080B14),
+                                            Color(0x22080B14),
+                                            Color(0xE6080B14)
                                         )
                                     )
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                                    .clickable {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                        controlsVisible = true
-                                    }
-                                    .testTag("local_video_play_pause"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(32.dp)
                                 )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration))
-                                    controlsVisible = true
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Forward10,
-                                    contentDescription = stringResource(R.string.cd_forward_10),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-
-                        // Bottom Seek Bar + Fullscreen Toggle
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = if (isFullScreenVideo) 16.dp else 6.dp, vertical = 6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            // Top Bar + MX/VLC Quick Action Ribbon
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
                             ) {
-                                Text(
-                                    text = formatMediaDuration(currentPositionMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White
-                                )
-                                Slider(
-                                    value = sliderFraction,
-                                    onValueChange = { frac ->
-                                        isSeeking = true
-                                        currentPositionMs = (frac * safeDuration).toLong()
-                                        controlsVisible = true
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { handleBack() },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .testTag("local_player_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.cd_back),
+                                            tint = Color.White
+                                        )
+                                    }
+                                    Text(
+                                        text = currentItem.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            isPopupMode = true
+                                            if (isFullScreenVideo) {
+                                                isFullscreenForced = false
+                                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                            }
+                                            showProBanner("Pop-up Player Active • Drag window anywhere")
+                                        },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PictureInPictureAlt,
+                                            contentDescription = "Pop-up Player",
+                                            tint = kalam.neonCyan
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            isLocked = true
+                                            controlsVisible = false
+                                            showUnlockButton = true
+                                        },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = "Lock Screen",
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+
+                                // Scrollable MX Player / VLC Pro Options Ribbon
+                                ProPlayerQuickToolbar(
+                                    playbackSpeed = playbackSpeed,
+                                    aspectMode = aspectMode,
+                                    audioBoost = audioBoost,
+                                    subtitlesEnabled = subtitlesEnabled && (subtitleTracks.isNotEmpty() || externalSubtitleUri != null),
+                                    sleepTimerMinutes = sleepTimerMinutes,
+                                    abRepeatLabel = abRepeatLabel,
+                                    onLockClick = {
+                                        isLocked = true
+                                        controlsVisible = false
+                                        showUnlockButton = true
                                     },
-                                    onValueChangeFinished = {
-                                        exoPlayer.seekTo(currentPositionMs)
-                                        isSeeking = false
+                                    onPopupClick = {
+                                        isPopupMode = true
+                                        if (isFullScreenVideo) {
+                                            isFullscreenForced = false
+                                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                        }
+                                        showProBanner("Pop-up Player Active")
                                     },
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = kalam.neonCyan,
-                                        activeTrackColor = kalam.neonCyan,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                                    ),
-                                    modifier = Modifier.weight(1f)
+                                    onSystemPipClick = {
+                                        val entered = enterSystemPictureInPicture(activity)
+                                        if (!entered) {
+                                            isPopupMode = true
+                                            showProBanner("Pop-up Player Active")
+                                        }
+                                    },
+                                    onSpeedClick = { showSpeedDialog = true },
+                                    onSubtitlesClick = { showSubtitlesDialog = true },
+                                    onAudioLanguageClick = { showAudioLanguageDialog = true },
+                                    onAspectClick = {
+                                        val entries = ProAspectRatioMode.entries
+                                        val next = entries[(entries.indexOf(aspectMode) + 1) % entries.size]
+                                        aspectMode = next
+                                        showProBanner("Aspect Ratio: ${next.label}")
+                                    },
+                                    onRotateClick = { toggleVideoFullscreen() },
+                                    onAbRepeatClick = {
+                                        when {
+                                            pointAMs == null -> {
+                                                pointAMs = currentPositionMs
+                                                showProBanner("Loop Point A set (${formatMediaDuration(currentPositionMs)})")
+                                            }
+                                            pointBMs == null -> {
+                                                if (currentPositionMs > (pointAMs ?: 0L) + 1000L) {
+                                                    pointBMs = currentPositionMs
+                                                    showProBanner("A-B Loop Active")
+                                                } else {
+                                                    pointAMs = null
+                                                    showProBanner("A-B Loop Cleared")
+                                                }
+                                            }
+                                            else -> {
+                                                pointAMs = null
+                                                pointBMs = null
+                                                showProBanner("A-B Loop Cleared")
+                                            }
+                                        }
+                                    },
+                                    onSleepTimerClick = {
+                                        val cycle = listOf(0, 15, 30, 60)
+                                        val next = cycle[(cycle.indexOf(sleepTimerMinutes) + 1) % cycle.size]
+                                        sleepTimerMinutes = next
+                                        showProBanner(
+                                            if (next > 0) "Sleep Timer: $next minutes" else "Sleep Timer: Off"
+                                        )
+                                    },
+                                    onDecoderInfoClick = { showDecoderInfoDialog = true }
                                 )
-                                Text(
-                                    text = formatMediaDuration(durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White
-                                )
+                            }
+
+                            // Center Controls: Previous Video / Play-Pause / Next Video (No -10/+10 buttons; touching left/right side seeks 10s!)
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                            ) {
                                 IconButton(
-                                    onClick = { toggleVideoFullscreen() },
-                                    modifier = Modifier.size(40.dp)
+                                    onClick = { switchRelative(-1) },
+                                    enabled = sameTypeQueue.size > 1,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.45f))
                                 ) {
                                     Icon(
-                                        imageVector = if (isFullScreenVideo) {
-                                            Icons.Filled.FullscreenExit
-                                        } else {
-                                            Icons.Filled.Fullscreen
+                                        imageVector = Icons.Filled.SkipPrevious,
+                                        contentDescription = "Previous video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                                            )
+                                        )
+                                        .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                        .clickable {
+                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                            controlsVisible = true
+                                        }
+                                        .testTag("local_video_play_pause"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = stringResource(R.string.cd_play_pause),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { switchRelative(1) },
+                                    enabled = sameTypeQueue.size > 1,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SkipNext,
+                                        contentDescription = "Next video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+
+                            // Bottom Seek Bar + Fullscreen Toggle
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = formatMediaDuration(currentPositionMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                    Slider(
+                                        value = sliderFraction,
+                                        onValueChange = { frac ->
+                                            isSeeking = true
+                                            currentPositionMs = (frac * safeDuration).toLong()
+                                            controlsVisible = true
                                         },
+                                        onValueChangeFinished = {
+                                            exoPlayer.seekTo(currentPositionMs)
+                                            isSeeking = false
+                                        },
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = kalam.neonCyan,
+                                            activeTrackColor = kalam.neonCyan,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = formatMediaDuration(durationMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                    IconButton(
+                                        onClick = { toggleVideoFullscreen() },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFullScreenVideo) {
+                                                Icons.Filled.FullscreenExit
+                                            } else {
+                                                Icons.Filled.Fullscreen
+                                            },
+                                            contentDescription = stringResource(R.string.cd_fullscreen),
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Companion Queue List below (for Portrait MP4, Pop-up Mode, and MP3 Audio)
+            if (!isFullScreenVideo || isPopupMode) {
+                val queueItems = remember(sameTypeQueue, currentItem.id) {
+                    sameTypeQueue.filter { it.id != currentItem.id }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    if (!isAudio) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = currentItem.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${currentItem.mediaType.badgeLabel} • ${currentItem.subtitle} • ${formatMediaDuration(durationMs)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = kalam.neonCyan
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isPopupMode = !isPopupMode },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PictureInPictureAlt,
+                                        contentDescription = "Pop-up Player",
+                                        tint = if (isPopupMode) kalam.neonCyan else kalam.subtleText
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isMuted = !isMuted },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) {
+                                            Icons.AutoMirrored.Filled.VolumeOff
+                                        } else {
+                                            Icons.AutoMirrored.Filled.VolumeUp
+                                        },
+                                        contentDescription = stringResource(R.string.cd_mute),
+                                        tint = kalam.neonCyan
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        isPopupMode = false
+                                        toggleVideoFullscreen()
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Fullscreen,
                                         contentDescription = stringResource(R.string.cd_fullscreen),
                                         tint = Color.White
                                     )
@@ -692,102 +1174,52 @@ fun LocalMediaPlayerScreen(
                             }
                         }
                     }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (queueItems.isNotEmpty()) {
+                            item(key = "phone_queue_header") {
+                                Text(
+                                    text = stringResource(R.string.local_media_queue),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
+                            items(queueItems, key = { "q_${it.id}" }) { nextItem ->
+                                LocalMediaRowCard(
+                                    item = nextItem,
+                                    isPlaying = false,
+                                    onClick = {
+                                        currentMediaId = nextItem.id
+                                        controlsVisible = true
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Companion Queue List below (for Portrait MP4 and for MP3 Audio)
-        if (!isFullScreenVideo) {
-            val queueItems = remember(sameTypeQueue, currentItem.id) {
-                sameTypeQueue.filter { it.id != currentItem.id }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(MaterialTheme.colorScheme.background)
-            ) {
-                if (!isAudio) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.65f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = currentItem.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${currentItem.mediaType.badgeLabel} • ${currentItem.subtitle} • ${formatMediaDuration(durationMs)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = kalam.neonCyan
-                                )
-                            }
-                            IconButton(
-                                onClick = { isMuted = !isMuted },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted) {
-                                        Icons.AutoMirrored.Filled.VolumeOff
-                                    } else {
-                                        Icons.AutoMirrored.Filled.VolumeUp
-                                    },
-                                    contentDescription = stringResource(R.string.cd_mute),
-                                    tint = kalam.neonCyan
-                                )
-                            }
-                            IconButton(
-                                onClick = { toggleVideoFullscreen() },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Fullscreen,
-                                    contentDescription = stringResource(R.string.cd_fullscreen),
-                                    tint = Color.White
-                                )
-                            }
-                        }
-                    }
+        // Draggable Floating Pop-up Mini Player Window
+        if (isPopupMode && !isAudio) {
+            DraggablePopupVideoOverlay(
+                exoPlayer = exoPlayer,
+                title = currentItem.title,
+                isPlaying = isPlaying,
+                onTogglePlayPause = {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                },
+                onExpand = { isPopupMode = false },
+                onClose = {
+                    isPopupMode = false
+                    onBack()
                 }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (queueItems.isNotEmpty()) {
-                        item(key = "phone_queue_header") {
-                            Text(
-                                text = stringResource(R.string.local_media_queue),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                        }
-                        items(queueItems, key = { "q_${it.id}" }) { nextItem ->
-                            LocalMediaRowCard(
-                                item = nextItem,
-                                isPlaying = false,
-                                onClick = {
-                                    currentMediaId = nextItem.id
-                                    controlsVisible = true
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            )
         }
     }
 }

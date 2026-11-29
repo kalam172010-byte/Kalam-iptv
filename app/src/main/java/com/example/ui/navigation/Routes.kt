@@ -8,6 +8,7 @@ object Routes {
     const val FAVORITES = "favorites"
     const val SETTINGS = "settings"
     const val LOCAL_MEDIA = "local_media"
+    const val DOWNLOADER = "downloader"
     const val PLAYER_BASE = "player"
     const val PLAYER_ARG_CHANNEL_ID = "channelId"
     const val PLAYER_ROUTE = "$PLAYER_BASE/{$PLAYER_ARG_CHANNEL_ID}"

@@ -11,15 +11,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         ChannelEntity::class,
         ChannelUserStateEntity::class,
-        LocalMediaEntity::class
+        LocalMediaEntity::class,
+        VaultMediaEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class KalamDatabase : RoomDatabase() {
 
     abstract fun channelDao(): ChannelDao
     abstract fun localMediaDao(): LocalMediaDao
+    abstract fun vaultMediaDao(): VaultMediaDao
 
     companion object {
         @Volatile
@@ -29,7 +31,6 @@ abstract class KalamDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE channels ADD COLUMN userAgent TEXT")
                 db.execSQL("ALTER TABLE channels ADD COLUMN referrer TEXT")
-                // Clear any previously mis-cached raw .m3u entry so fresh playlist loads cleanly
                 db.execSQL("DELETE FROM channels WHERE LOWER(streamUrl) LIKE '%.m3u'")
                 db.execSQL(
                     """
@@ -50,6 +51,27 @@ abstract class KalamDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vault_media (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        sourceUrl TEXT NOT NULL,
+                        uriString TEXT NOT NULL,
+                        formatType TEXT NOT NULL,
+                        qualityLabel TEXT NOT NULL,
+                        sizeBytes INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        isPrivate INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): KalamDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -57,7 +79,7 @@ abstract class KalamDatabase : RoomDatabase() {
                     KalamDatabase::class.java,
                     "kalam_iptv.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

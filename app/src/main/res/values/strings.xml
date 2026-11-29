@@ -109,4 +109,17 @@
     <string name="cd_rewind_10">Rewind 10 seconds</string>
     <string name="cd_forward_10">Forward 10 seconds</string>
     <string name="cd_repeat_toggle">Toggle repeat mode</string>
+
+    <!-- Instagram Reels Downloader & Private Folder -->
+    <string name="nav_downloader">Reels &amp; Vault</string>
+    <string name="downloader_title">Reels &amp; HD Downloader</string>
+    <string name="downloader_subtitle">Share from Instagram Reels or paste link to download MP3 / MP4 HD</string>
+    <string name="downloader_tab_reels">Reels Downloader</string>
+    <string name="downloader_tab_private">Private Folder</string>
+    <string name="downloader_url_placeholder">Paste Instagram Reel or video link here…</string>
+    <string name="downloader_analyze_button">Load Qualities</string>
+    <string name="downloader_save_to_private">Save directly to Password-Protected Private Folder</string>
+    <string name="downloader_start_button">Download Now</string>
+    <string name="private_folder_title">Password-Protected Private Folder</string>
+    <string name="private_folder_create_hint">Create a password to protect your private MP4 videos, MP3 audio &amp; Photos.</string>
 </resources>

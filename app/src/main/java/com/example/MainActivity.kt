@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,12 +16,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.PermMedia
@@ -60,8 +61,10 @@ import com.example.data.local.KalamDatabase
 import com.example.data.preferences.AppPreferences
 import com.example.data.repository.IptvRepository
 import com.example.data.repository.LocalMediaRepository
+import com.example.data.repository.MediaDownloaderRepository
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.CategoriesScreen
+import com.example.ui.screens.DownloaderScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveTvScreen
@@ -72,10 +75,15 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.KalamIptvTheme
 import com.example.ui.theme.LocalKalamColors
+import com.example.ui.viewmodel.DownloaderViewModel
+import com.example.ui.viewmodel.DownloaderViewModelFactory
 import com.example.ui.viewmodel.IptvViewModel
 import com.example.ui.viewmodel.IptvViewModelFactory
 import com.example.ui.viewmodel.LocalMediaViewModel
 import com.example.ui.viewmodel.LocalMediaViewModelFactory
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 private data class TopLevelDestination(
     val route: String,
@@ -101,18 +109,18 @@ private val TopLevelDestinations = listOf(
         testTag = "nav_live_tv"
     ),
     TopLevelDestination(
+        route = Routes.DOWNLOADER,
+        labelRes = R.string.nav_downloader,
+        selectedIcon = Icons.Filled.Download,
+        unselectedIcon = Icons.Outlined.Download,
+        testTag = "nav_downloader"
+    ),
+    TopLevelDestination(
         route = Routes.LOCAL_MEDIA,
         labelRes = R.string.nav_local_media,
         selectedIcon = Icons.Filled.PermMedia,
         unselectedIcon = Icons.Outlined.PermMedia,
         testTag = "nav_local_media"
-    ),
-    TopLevelDestination(
-        route = Routes.FAVORITES,
-        labelRes = R.string.nav_favorites,
-        selectedIcon = Icons.Filled.Favorite,
-        unselectedIcon = Icons.Outlined.FavoriteBorder,
-        testTag = "nav_favorites"
     ),
     TopLevelDestination(
         route = Routes.SETTINGS,
@@ -124,12 +132,17 @@ private val TopLevelDestinations = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val _pendingSharedText = MutableStateFlow<String?>(null)
+    val pendingSharedText: StateFlow<String?> = _pendingSharedText.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+
+        extractSharedTextFromIntent(intent)
 
         val database = KalamDatabase.getInstance(applicationContext)
         val preferences = AppPreferences(applicationContext)
@@ -141,19 +154,47 @@ class MainActivity : ComponentActivity() {
             context = applicationContext,
             localMediaDao = database.localMediaDao()
         )
+        val mediaDownloaderRepository = MediaDownloaderRepository(
+            context = applicationContext,
+            vaultMediaDao = database.vaultMediaDao(),
+            preferences = preferences
+        )
         val factory = IptvViewModelFactory(repository)
         val localMediaFactory = LocalMediaViewModelFactory(localMediaRepository)
+        val downloaderFactory = DownloaderViewModelFactory(mediaDownloaderRepository)
 
         setContent {
             val viewModel: IptvViewModel = viewModel(factory = factory)
             val localMediaViewModel: LocalMediaViewModel = viewModel(factory = localMediaFactory)
+            val downloaderViewModel: DownloaderViewModel = viewModel(factory = downloaderFactory)
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val sharedText by pendingSharedText.collectAsStateWithLifecycle()
 
             KalamIptvTheme(themeMode = themeMode) {
                 KalamIptvApp(
                     viewModel = viewModel,
-                    localMediaViewModel = localMediaViewModel
+                    localMediaViewModel = localMediaViewModel,
+                    downloaderViewModel = downloaderViewModel,
+                    pendingSharedText = sharedText,
+                    onConsumeSharedText = { _pendingSharedText.value = null }
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedTextFromIntent(intent)
+    }
+
+    private fun extractSharedTextFromIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            if (!shared.isNullOrBlank()) {
+                _pendingSharedText.value = shared
             }
         }
     }
@@ -162,7 +203,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun KalamIptvApp(
     viewModel: IptvViewModel,
-    localMediaViewModel: LocalMediaViewModel
+    localMediaViewModel: LocalMediaViewModel,
+    downloaderViewModel: DownloaderViewModel,
+    pendingSharedText: String? = null,
+    onConsumeSharedText: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -184,6 +228,7 @@ fun KalamIptvApp(
     val activeStreamingUrl by viewModel.activeStreamingUrl.collectAsStateWithLifecycle()
     val customStreamTitle by viewModel.customStreamTitle.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
     val allLocalMedia by localMediaViewModel.allLocalMedia.collectAsStateWithLifecycle()
     val filteredLocalMedia by localMediaViewModel.filteredLocalMedia.collectAsStateWithLifecycle()
     val localSearchQuery by localMediaViewModel.searchQuery.collectAsStateWithLifecycle()
@@ -191,6 +236,28 @@ fun KalamIptvApp(
     val hasLocalPermission by localMediaViewModel.hasPermission.collectAsStateWithLifecycle()
     val isScanningLocalMedia by localMediaViewModel.isScanning.collectAsStateWithLifecycle()
     val localStatusMessage by localMediaViewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val downloaderTab by downloaderViewModel.selectedTab.collectAsStateWithLifecycle()
+    val downloaderInputUrl by downloaderViewModel.inputUrl.collectAsStateWithLifecycle()
+    val isAnalyzingLink by downloaderViewModel.isAnalyzing.collectAsStateWithLifecycle()
+    val analyzedMedia by downloaderViewModel.analyzedMedia.collectAsStateWithLifecycle()
+    val selectedFormatType by downloaderViewModel.selectedFormatType.collectAsStateWithLifecycle()
+    val selectedQuality by downloaderViewModel.selectedQuality.collectAsStateWithLifecycle()
+    val saveToPrivateFolder by downloaderViewModel.saveToPrivateFolder.collectAsStateWithLifecycle()
+    val isDownloadingMedia by downloaderViewModel.isDownloading.collectAsStateWithLifecycle()
+    val downloadProgress by downloaderViewModel.downloadProgress.collectAsStateWithLifecycle()
+    val publicDownloads by downloaderViewModel.publicDownloads.collectAsStateWithLifecycle()
+    val privateVaultItems by downloaderViewModel.privateVaultItems.collectAsStateWithLifecycle()
+    val allVaultPlayableItems by downloaderViewModel.allVaultPlayableItems.collectAsStateWithLifecycle()
+    val isPrivatePasswordSet by downloaderViewModel.isPrivatePasswordSet.collectAsStateWithLifecycle()
+    val isPrivateVaultUnlocked by downloaderViewModel.isPrivateVaultUnlocked.collectAsStateWithLifecycle()
+    val privateVaultHint by downloaderViewModel.privateVaultHint.collectAsStateWithLifecycle()
+    val vaultError by downloaderViewModel.vaultError.collectAsStateWithLifecycle()
+    val downloaderStatusMessage by downloaderViewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val combinedPlayableMedia = remember(allLocalMedia, allVaultPlayableItems) {
+        (allVaultPlayableItems + allLocalMedia).distinctBy { it.id }
+    }
 
     val startupPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
@@ -213,8 +280,32 @@ fun KalamIptvApp(
         localMediaViewModel.consumeStatusMessage()
     }
 
+    LaunchedEffect(downloaderStatusMessage) {
+        val message = downloaderStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        downloaderViewModel.consumeStatusMessage()
+    }
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // When a link is shared from Instagram Reels (Share -> Kalam IPTV), open Reels Downloader automatically
+    LaunchedEffect(pendingSharedText, currentRoute) {
+        val shared = pendingSharedText
+        if (!shared.isNullOrBlank() && currentRoute != null && currentRoute != Routes.SPLASH) {
+            downloaderViewModel.handleIncomingShareText(shared)
+            onConsumeSharedText()
+            if (currentRoute != Routes.DOWNLOADER) {
+                navController.navigate(Routes.DOWNLOADER) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    }
 
     // Prompt for File/Media access as soon as the app opens onto Home so all phone files load automatically
     LaunchedEffect(currentRoute, hasLocalPermission) {
@@ -351,7 +442,12 @@ fun KalamIptvApp(
                         composable(Routes.SPLASH) {
                             SplashScreen(
                                 onFinished = {
-                                    navController.navigate(Routes.HOME) {
+                                    val destination = if (!pendingSharedText.isNullOrBlank()) {
+                                        Routes.DOWNLOADER
+                                    } else {
+                                        Routes.HOME
+                                    }
+                                    navController.navigate(destination) {
                                         popUpTo(Routes.SPLASH) { inclusive = true }
                                         launchSingleTop = true
                                     }
@@ -380,6 +476,12 @@ fun KalamIptvApp(
                                 onOpenLocalMedia = {
                                     navigateTopLevel(Routes.LOCAL_MEDIA)
                                 },
+                                onOpenDownloader = {
+                                    navigateTopLevel(Routes.DOWNLOADER)
+                                },
+                                onOpenFavorites = {
+                                    navController.navigate(Routes.FAVORITES)
+                                },
                                 onOpenLiveTv = {
                                     viewModel.selectLiveCategory(null)
                                     navigateTopLevel(Routes.LIVE_TV)
@@ -400,6 +502,45 @@ fun KalamIptvApp(
                                 onChannelClick = { channel -> openChannelPlayer(channel.id) },
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onRefresh = { viewModel.refreshPlaylist(showFeedback = true) }
+                            )
+                        }
+
+                        composable(Routes.DOWNLOADER) {
+                            DownloaderScreen(
+                                selectedTab = downloaderTab,
+                                inputUrl = downloaderInputUrl,
+                                isAnalyzing = isAnalyzingLink,
+                                analyzedMedia = analyzedMedia,
+                                selectedFormatType = selectedFormatType,
+                                selectedQuality = selectedQuality,
+                                saveToPrivateFolder = saveToPrivateFolder,
+                                isDownloading = isDownloadingMedia,
+                                downloadProgress = downloadProgress,
+                                publicDownloads = publicDownloads,
+                                privateVaultItems = privateVaultItems,
+                                isPrivatePasswordSet = isPrivatePasswordSet,
+                                isPrivateVaultUnlocked = isPrivateVaultUnlocked,
+                                privateVaultHint = privateVaultHint,
+                                vaultError = vaultError,
+                                onSelectTab = downloaderViewModel::selectTab,
+                                onInputUrlChange = downloaderViewModel::updateInputUrl,
+                                onAnalyzeLink = downloaderViewModel::analyzeCurrentLink,
+                                onSelectFormatType = downloaderViewModel::selectFormatType,
+                                onSelectQuality = downloaderViewModel::selectQualityOption,
+                                onToggleSaveToPrivate = downloaderViewModel::setSaveToPrivateFolder,
+                                onStartDownload = {
+                                    downloaderViewModel.startDownload()
+                                },
+                                onPlayMediaItem = { item ->
+                                    openLocalMediaPlayer(item.id)
+                                },
+                                onToggleItemPrivate = downloaderViewModel::togglePrivateStatus,
+                                onDeleteItem = downloaderViewModel::deleteItem,
+                                onSetupPassword = downloaderViewModel::setupPrivateVaultPassword,
+                                onUnlockVault = downloaderViewModel::unlockPrivateVault,
+                                onLockVault = downloaderViewModel::lockPrivateVault,
+                                onChangePassword = downloaderViewModel::changePrivateVaultPassword,
+                                onImportToPrivateVault = downloaderViewModel::importPhoneFilesToPrivateVault
                             )
                         }
 
@@ -507,7 +648,7 @@ fun KalamIptvApp(
                                 .orEmpty()
                             LocalMediaPlayerScreen(
                                 initialMediaId = mediaId,
-                                allMediaItems = allLocalMedia,
+                                allMediaItems = combinedPlayableMedia,
                                 onRecordPlayed = localMediaViewModel::recordPlayed,
                                 onBack = { navController.popBackStack() }
                             )

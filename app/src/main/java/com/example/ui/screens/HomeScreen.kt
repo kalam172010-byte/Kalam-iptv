@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -79,6 +82,8 @@ fun HomeScreen(
     onCategoryClick: (ChannelCategory) -> Unit,
     onOpenAllCategories: () -> Unit,
     onOpenLocalMedia: () -> Unit,
+    onOpenDownloader: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenLiveTv: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
@@ -106,6 +111,19 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                IconButton(
+                    onClick = onOpenFavorites,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("home_favorites_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FavoriteBorder,
+                        contentDescription = stringResource(R.string.nav_favorites),
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
                 IconButton(
                     onClick = onOpenLiveTv,
                     modifier = Modifier
@@ -169,7 +187,7 @@ fun HomeScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 // 1. Hero Broadcast Banner
                 item(key = "hero_banner") {
@@ -183,6 +201,14 @@ fun HomeScreen(
                                 onOpenLiveTv()
                             }
                         },
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+
+                // 1.2 Quick-Access Instagram Reels Downloader & Private Folder Card
+                item(key = "reels_downloader_quick_card") {
+                    ReelsDownloaderQuickCard(
+                        onClick = onOpenDownloader,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
@@ -658,3 +684,102 @@ private fun PhoneMediaQuickCard(
         }
     }
 }
+
+@Composable
+private fun ReelsDownloaderQuickCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val kalam = LocalKalamColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("home_reels_downloader_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFFEC4899).copy(alpha = 0.70f),
+                    kalam.neonPurple.copy(alpha = 0.65f),
+                    kalam.neonCyan.copy(alpha = 0.65f)
+                )
+            )
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFFEC4899).copy(alpha = 0.16f),
+                            kalam.neonPurple.copy(alpha = 0.14f)
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFFEC4899), kalam.neonPurple)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.downloader_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = kalam.neonCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.downloader_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kalam.subtleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = Color(0xFFEC4899),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
