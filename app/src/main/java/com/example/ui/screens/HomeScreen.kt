@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -68,6 +69,7 @@ import com.example.ui.viewmodel.PlaylistLoadState
 fun HomeScreen(
     playlistState: PlaylistLoadState,
     totalChannelsCount: Int,
+    localMediaCount: Int,
     featuredChannels: List<Channel>,
     recentlyWatched: List<Channel>,
     categoryCounts: Map<ChannelCategory, Int>,
@@ -75,6 +77,8 @@ fun HomeScreen(
     onChannelClick: (Channel) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onCategoryClick: (ChannelCategory) -> Unit,
+    onOpenAllCategories: () -> Unit,
+    onOpenLocalMedia: () -> Unit,
     onOpenLiveTv: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
@@ -183,6 +187,15 @@ fun HomeScreen(
                     )
                 }
 
+                // 1.5 Quick-Access Phone MP3 / MP4 Player Card
+                item(key = "local_media_quick_card") {
+                    PhoneMediaQuickCard(
+                        mediaCount = localMediaCount,
+                        onClick = onOpenLocalMedia,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+
                 // 2. Recently Watched Section (if available)
                 if (recentlyWatched.isNotEmpty()) {
                     item(key = "recently_watched_section") {
@@ -213,8 +226,8 @@ fun HomeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeader(
                             title = stringResource(R.string.home_browse_categories),
-                            actionLabel = null,
-                            onActionClick = null,
+                            actionLabel = stringResource(R.string.home_see_all),
+                            onActionClick = onOpenAllCategories,
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
                         LazyRow(
@@ -551,6 +564,97 @@ private fun SectionHeader(
                     modifier = Modifier.size(16.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneMediaQuickCard(
+    mediaCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val kalam = LocalKalamColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("home_phone_media_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    kalam.neonCyan.copy(alpha = 0.55f),
+                    kalam.neonPurple.copy(alpha = 0.55f)
+                )
+            )
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            kalam.neonCyan.copy(alpha = 0.14f),
+                            kalam.neonPurple.copy(alpha = 0.10f)
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PermMedia,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.local_media_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (mediaCount > 0) {
+                        "$mediaCount saved MP3/MP4 files ready to play"
+                    } else {
+                        stringResource(R.string.local_media_subtitle)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kalam.subtleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = kalam.neonCyan,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

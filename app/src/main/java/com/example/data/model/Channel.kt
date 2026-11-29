@@ -27,6 +27,8 @@ data class Channel(
     val logoUrl: String?,
     val rawGroup: String,
     val category: ChannelCategory,
+    val userAgent: String? = null,
+    val referrer: String? = null,
     val isFavorite: Boolean = false,
     val lastWatchedAt: Long = 0L
 )

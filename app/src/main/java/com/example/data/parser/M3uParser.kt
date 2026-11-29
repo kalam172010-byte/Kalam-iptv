@@ -9,7 +9,9 @@ data class ParsedM3uChannel(
     val streamUrl: String,
     val logoUrl: String?,
     val rawGroup: String,
-    val category: ChannelCategory
+    val category: ChannelCategory,
+    val userAgent: String? = null,
+    val referrer: String? = null
 )
 
 object M3uParser {
@@ -17,6 +19,7 @@ object M3uParser {
     private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
 
     fun parse(content: String): List<ParsedM3uChannel> {
+        val normalized = content.removePrefix("\uFEFF")
         val results = mutableListOf<ParsedM3uChannel>()
         val seenUrls = HashSet<String>()
 
@@ -24,8 +27,10 @@ object M3uParser {
         var currentLogo: String? = null
         var currentGroup = ""
         var currentTvgId = ""
+        var currentUserAgent: String? = null
+        var currentReferrer: String? = null
 
-        val lines = content.lineSequence()
+        val lines = normalized.lineSequence()
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
@@ -55,10 +60,24 @@ object M3uParser {
                     }
                     currentGroup = attrs["group-title"].orEmpty()
                     currentTvgId = attrs["tvg-id"].orEmpty()
+                    currentUserAgent = attrs["http-user-agent"]?.takeIf { it.isNotBlank() }
+                    currentReferrer = attrs["http-referrer"]?.takeIf { it.isNotBlank() }
+                }
+
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                    val opt = line.substringAfter(":", "").trim()
+                    when {
+                        opt.startsWith("http-user-agent=", ignoreCase = true) -> {
+                            currentUserAgent = opt.substringAfter("=", "").trim().takeIf { it.isNotBlank() }
+                        }
+                        opt.startsWith("http-referrer=", ignoreCase = true) -> {
+                            currentReferrer = opt.substringAfter("=", "").trim().takeIf { it.isNotBlank() }
+                        }
+                    }
                 }
 
                 line.startsWith("#") -> {
-                    // Ignore #EXTM3U, #EXTVLCOPT, #KODIPROP, comments
+                    // Ignore #EXTM3U, #KODIPROP, comments
                     continue
                 }
 
@@ -78,7 +97,9 @@ object M3uParser {
                                 streamUrl = url,
                                 logoUrl = currentLogo,
                                 rawGroup = currentGroup.ifBlank { category.displayLabel },
-                                category = category
+                                category = category,
+                                userAgent = currentUserAgent,
+                                referrer = currentReferrer
                             )
                         )
                     }
@@ -88,6 +109,8 @@ object M3uParser {
                     currentLogo = null
                     currentGroup = ""
                     currentTvgId = ""
+                    currentUserAgent = null
+                    currentReferrer = null
                 }
             }
         }

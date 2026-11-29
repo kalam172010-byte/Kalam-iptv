@@ -15,15 +15,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,11 +59,14 @@ import androidx.navigation.navArgument
 import com.example.data.local.KalamDatabase
 import com.example.data.preferences.AppPreferences
 import com.example.data.repository.IptvRepository
+import com.example.data.repository.LocalMediaRepository
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveTvScreen
+import com.example.ui.screens.LocalMediaPlayerScreen
+import com.example.ui.screens.LocalMediaScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.VideoPlayerScreen
@@ -71,6 +74,8 @@ import com.example.ui.theme.KalamIptvTheme
 import com.example.ui.theme.LocalKalamColors
 import com.example.ui.viewmodel.IptvViewModel
 import com.example.ui.viewmodel.IptvViewModelFactory
+import com.example.ui.viewmodel.LocalMediaViewModel
+import com.example.ui.viewmodel.LocalMediaViewModelFactory
 
 private data class TopLevelDestination(
     val route: String,
@@ -96,11 +101,11 @@ private val TopLevelDestinations = listOf(
         testTag = "nav_live_tv"
     ),
     TopLevelDestination(
-        route = Routes.CATEGORIES,
-        labelRes = R.string.nav_categories,
-        selectedIcon = Icons.Filled.Category,
-        unselectedIcon = Icons.Outlined.Category,
-        testTag = "nav_categories"
+        route = Routes.LOCAL_MEDIA,
+        labelRes = R.string.nav_local_media,
+        selectedIcon = Icons.Filled.PermMedia,
+        unselectedIcon = Icons.Outlined.PermMedia,
+        testTag = "nav_local_media"
     ),
     TopLevelDestination(
         route = Routes.FAVORITES,
@@ -132,21 +137,33 @@ class MainActivity : ComponentActivity() {
             channelDao = database.channelDao(),
             preferences = preferences
         )
+        val localMediaRepository = LocalMediaRepository(
+            context = applicationContext,
+            localMediaDao = database.localMediaDao()
+        )
         val factory = IptvViewModelFactory(repository)
+        val localMediaFactory = LocalMediaViewModelFactory(localMediaRepository)
 
         setContent {
             val viewModel: IptvViewModel = viewModel(factory = factory)
+            val localMediaViewModel: LocalMediaViewModel = viewModel(factory = localMediaFactory)
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
 
             KalamIptvTheme(themeMode = themeMode) {
-                KalamIptvApp(viewModel = viewModel)
+                KalamIptvApp(
+                    viewModel = viewModel,
+                    localMediaViewModel = localMediaViewModel
+                )
             }
         }
     }
 }
 
 @Composable
-fun KalamIptvApp(viewModel: IptvViewModel) {
+fun KalamIptvApp(
+    viewModel: IptvViewModel,
+    localMediaViewModel: LocalMediaViewModel
+) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val kalam = LocalKalamColors.current
@@ -167,6 +184,12 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
     val activeStreamingUrl by viewModel.activeStreamingUrl.collectAsStateWithLifecycle()
     val customStreamTitle by viewModel.customStreamTitle.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val allLocalMedia by localMediaViewModel.allLocalMedia.collectAsStateWithLifecycle()
+    val filteredLocalMedia by localMediaViewModel.filteredLocalMedia.collectAsStateWithLifecycle()
+    val localSearchQuery by localMediaViewModel.searchQuery.collectAsStateWithLifecycle()
+    val localSelectedType by localMediaViewModel.selectedType.collectAsStateWithLifecycle()
+    val isImportingLocalMedia by localMediaViewModel.isImporting.collectAsStateWithLifecycle()
+    val localStatusMessage by localMediaViewModel.statusMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(snackbarMessage) {
         val message = snackbarMessage ?: return@LaunchedEffect
@@ -174,11 +197,18 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
         viewModel.consumeSnackbarMessage()
     }
 
+    LaunchedEffect(localStatusMessage) {
+        val message = localStatusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        localMediaViewModel.consumeStatusMessage()
+    }
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showChrome = currentRoute != null &&
         currentRoute != Routes.SPLASH &&
-        !currentRoute.startsWith(Routes.PLAYER_BASE)
+        !currentRoute.startsWith(Routes.PLAYER_BASE) &&
+        !currentRoute.startsWith(Routes.LOCAL_PLAYER_BASE)
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -192,6 +222,10 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
 
     fun openChannelPlayer(channelId: String) {
         navController.navigate(Routes.playerRoute(channelId))
+    }
+
+    fun openLocalMediaPlayer(mediaId: String) {
+        navController.navigate(Routes.localPlayerRoute(mediaId))
     }
 
     BoxWithConstraints(
@@ -310,6 +344,7 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                             HomeScreen(
                                 playlistState = playlistState,
                                 totalChannelsCount = allChannels.size,
+                                localMediaCount = allLocalMedia.size,
                                 featuredChannels = featuredChannels,
                                 recentlyWatched = recentlyWatched,
                                 categoryCounts = categoryCounts,
@@ -319,6 +354,12 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                                 onCategoryClick = { category ->
                                     viewModel.selectLiveCategory(category)
                                     navigateTopLevel(Routes.LIVE_TV)
+                                },
+                                onOpenAllCategories = {
+                                    navController.navigate(Routes.CATEGORIES)
+                                },
+                                onOpenLocalMedia = {
+                                    navigateTopLevel(Routes.LOCAL_MEDIA)
                                 },
                                 onOpenLiveTv = {
                                     viewModel.selectLiveCategory(null)
@@ -343,6 +384,27 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                             )
                         }
 
+                        composable(Routes.LOCAL_MEDIA) {
+                            LocalMediaScreen(
+                                mediaItems = filteredLocalMedia,
+                                searchQuery = localSearchQuery,
+                                selectedType = localSelectedType,
+                                isImporting = isImportingLocalMedia,
+                                onSearchQueryChange = localMediaViewModel::updateSearchQuery,
+                                onSelectType = localMediaViewModel::selectMediaType,
+                                onImportUris = { uris ->
+                                    localMediaViewModel.importMediaUris(
+                                        uris = uris,
+                                        onFirstItemReady = { mediaId ->
+                                            openLocalMediaPlayer(mediaId)
+                                        }
+                                    )
+                                },
+                                onMediaClick = { item -> openLocalMediaPlayer(item.id) },
+                                onRemoveItem = localMediaViewModel::removeItem
+                            )
+                        }
+
                         composable(Routes.CATEGORIES) {
                             CategoriesScreen(
                                 playlistState = playlistState,
@@ -352,7 +414,8 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                                 onSelectCategory = viewModel::selectCategoryTab,
                                 onChannelClick = { channel -> openChannelPlayer(channel.id) },
                                 onToggleFavorite = viewModel::toggleFavorite,
-                                onRetry = { viewModel.refreshPlaylist(showFeedback = true) }
+                                onRetry = { viewModel.refreshPlaylist(showFeedback = true) },
+                                onBack = { navController.popBackStack() }
                             )
                         }
 
@@ -411,6 +474,25 @@ fun KalamIptvApp(viewModel: IptvViewModel) {
                                 allChannels = allChannels,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onRecordWatched = viewModel::recordChannelWatched,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = Routes.LOCAL_PLAYER_ROUTE,
+                            arguments = listOf(
+                                navArgument(Routes.LOCAL_PLAYER_ARG_ID) {
+                                    type = NavType.StringType
+                                }
+                            )
+                        ) { entry ->
+                            val mediaId = entry.arguments
+                                ?.getString(Routes.LOCAL_PLAYER_ARG_ID)
+                                .orEmpty()
+                            LocalMediaPlayerScreen(
+                                initialMediaId = mediaId,
+                                allMediaItems = allLocalMedia,
+                                onRecordPlayed = localMediaViewModel::recordPlayed,
                                 onBack = { navController.popBackStack() }
                             )
                         }

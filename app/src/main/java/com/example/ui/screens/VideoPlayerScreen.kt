@@ -11,7 +11,6 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -143,7 +142,6 @@ fun VideoPlayerScreen(
     var retryCounter by remember { mutableIntStateOf(0) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
 
-    // Audio / Volume state
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -159,16 +157,17 @@ fun VideoPlayerScreen(
     var volume by remember { mutableFloatStateOf(if (initialVolume > 0f) initialVolume else 0.8f) }
     var isMuted by remember { mutableStateOf(false) }
 
-    // Build Media3 ExoPlayer with HLS & cross-protocol redirect support
-    val exoPlayer = remember(context) {
-        val httpFactory = DefaultHttpDataSource.Factory()
+    val httpDataSourceFactory = remember {
+        DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(15_000)
-            .setUserAgent("KalamIPTV/1.0 (Android; Media3 ExoPlayer)")
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+    }
 
+    val exoPlayer = remember(context) {
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(httpFactory)
+            .setDataSourceFactory(httpDataSourceFactory)
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -178,7 +177,6 @@ fun VideoPlayerScreen(
             }
     }
 
-    // Listen to player playback state & errors gracefully
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -212,6 +210,15 @@ fun VideoPlayerScreen(
         isBuffering = true
         onRecordWatched(channel.id)
 
+        // Apply per-channel HTTP User-Agent and Referer headers if declared in M3U
+        val defaultUa = channel.userAgent?.takeIf { it.isNotBlank() }
+            ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        httpDataSourceFactory.setUserAgent(defaultUa)
+        val headers = buildMap {
+            channel.referrer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+        }
+        httpDataSourceFactory.setDefaultRequestProperties(headers)
+
         val itemBuilder = MediaItem.Builder().setUri(channel.streamUrl)
         if (channel.streamUrl.contains(".m3u8", ignoreCase = true)) {
             itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -225,7 +232,6 @@ fun VideoPlayerScreen(
         exoPlayer.prepare()
     }
 
-    // Apply volume / mute changes immediately
     LaunchedEffect(volume, isMuted) {
         exoPlayer.volume = if (isMuted) 0f else volume
         if (!isMuted && audioManager != null) {
@@ -235,7 +241,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Pause when backgrounded, resume on foreground
     DisposableEffect(lifecycleOwner, exoPlayer) {
         var wasPlayingBeforePause = false
         val observer = LifecycleEventObserver { _, event ->
@@ -258,7 +263,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Keep screen awake & manage immersive system bars during fullscreen/landscape
     DisposableEffect(activity, isFullScreenMode) {
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -283,14 +287,12 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Restore orientation when leaving player screen
     DisposableEffect(activity) {
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    // Auto-hide controls after 4 seconds while playing
     LaunchedEffect(controlsVisible, isPlaying, streamError) {
         if (controlsVisible && isPlaying && streamError == null) {
             delay(4000)
@@ -384,7 +386,9 @@ fun VideoPlayerScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
-                    controlsVisible = !controlsVisible
+                    if (streamError == null) {
+                        controlsVisible = !controlsVisible
+                    }
                 }
         ) {
             AndroidView(
@@ -419,7 +423,7 @@ fun VideoPlayerScreen(
                             color = kalam.neonCyan,
                             trackColor = kalam.neonPurple.copy(alpha = 0.3f),
                             strokeWidth = 3.5.dp,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
@@ -431,32 +435,87 @@ fun VideoPlayerScreen(
                 }
             }
 
-            // Stream Unavailable Graceful Error Overlay
+            // Stream Unavailable Graceful Error Overlay (Non-overlapping clean layout)
             if (streamError != null) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xE6080B14))
-                        .padding(20.dp),
-                    contentAlignment = Alignment.Center
+                        .background(Color(0xEE080B14))
+                        .padding(horizontal = if (isFullScreenMode) 20.dp else 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // Clean Top Bar (Back + Title + Favorite)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { handleBackAction() },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("player_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = Color.White
+                            )
+                        }
+                        Text(
+                            text = currentChannel.name,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onToggleFavorite(currentChannel.id) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("player_favorite_button")
+                        ) {
+                            Icon(
+                                imageVector = if (currentChannel.isFavorite) {
+                                    Icons.Filled.Favorite
+                                } else {
+                                    Icons.Outlined.FavoriteBorder
+                                },
+                                contentDescription = stringResource(R.string.cd_toggle_favorite),
+                                tint = if (currentChannel.isFavorite) kalam.liveBadge else Color.White
+                            )
+                        }
+                    }
+
+                    // Compact Centered Error Body (no overlap with top bar or bottom controls)
                     Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(R.string.player_unavailable_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.player_unavailable_title),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color.White
+                            )
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = streamError ?: stringResource(R.string.player_unavailable_hint),
@@ -466,7 +525,7 @@ fun VideoPlayerScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { retryCounter++ },
@@ -475,17 +534,21 @@ fun VideoPlayerScreen(
                                     containerColor = kalam.neonPurple,
                                     contentColor = Color.White
                                 ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .height(48.dp)
+                                    .height(42.dp)
                                     .testTag("player_reconnect_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Refresh,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.player_try_again))
+                                Text(
+                                    text = stringResource(R.string.player_try_again),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             }
                             if (allChannels.size > 1) {
                                 OutlinedButton(
@@ -495,11 +558,15 @@ fun VideoPlayerScreen(
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = kalam.neonCyan
                                     ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .height(48.dp)
+                                        .height(42.dp)
                                         .testTag("player_error_next_button")
                                 ) {
-                                    Text(stringResource(R.string.player_next_channel))
+                                    Text(
+                                        text = stringResource(R.string.player_next_channel),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -507,9 +574,9 @@ fun VideoPlayerScreen(
                 }
             }
 
-            // Interactive HUD Controls Overlay
+            // Interactive HUD Controls Overlay (Only shown when stream is NOT in error state)
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible || streamError != null,
+                visible = controlsVisible && streamError == null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
@@ -613,74 +680,72 @@ fun VideoPlayerScreen(
                     }
 
                     // Center Transport Controls: Previous / Play-Pause / Next
-                    if (streamError == null) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        IconButton(
+                            onClick = { switchToRelativeChannel(-1) },
+                            enabled = allChannels.size > 1,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .testTag("player_prev_channel_button")
                         ) {
-                            IconButton(
-                                onClick = { switchToRelativeChannel(-1) },
-                                enabled = allChannels.size > 1,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                                    .testTag("player_prev_channel_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.SkipPrevious,
-                                    contentDescription = stringResource(R.string.player_prev_channel),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.player_prev_channel),
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(62.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(kalam.neonPurple, kalam.neonCyan)
-                                        )
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(kalam.neonPurple, kalam.neonCyan)
                                     )
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                                    .clickable {
-                                        if (exoPlayer.isPlaying) {
-                                            exoPlayer.pause()
-                                        } else {
-                                            exoPlayer.play()
-                                        }
-                                        controlsVisible = true
+                                )
+                                .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                .clickable {
+                                    if (exoPlayer.isPlaying) {
+                                        exoPlayer.pause()
+                                    } else {
+                                        exoPlayer.play()
                                     }
-                                    .testTag("player_play_pause_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(34.dp)
-                                )
-                            }
+                                    controlsVisible = true
+                                }
+                                .testTag("player_play_pause_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.cd_play_pause),
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
 
-                            IconButton(
-                                onClick = { switchToRelativeChannel(1) },
-                                enabled = allChannels.size > 1,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                                    .testTag("player_next_channel_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.SkipNext,
-                                    contentDescription = stringResource(R.string.player_next_channel),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = { switchToRelativeChannel(1) },
+                            enabled = allChannels.size > 1,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .testTag("player_next_channel_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.player_next_channel),
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
                         }
                     }
 
@@ -755,7 +820,6 @@ fun VideoPlayerScreen(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
             ) {
-                // Active Channel Info Card
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.65f)),
@@ -817,7 +881,6 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Quick Switch Channel List
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -861,7 +924,7 @@ private fun friendlyPlaybackError(error: PlaybackException): String {
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-            "Network connection timed out. Please check your internet or try another channel."
+            "Network connection timed out. Check your internet or try another channel."
 
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
             "Broadcast server declined playback (offline or geo-restricted)."
@@ -872,6 +935,6 @@ private fun friendlyPlaybackError(error: PlaybackException): String {
             "Stream format is currently unavailable or offline."
 
         else ->
-            "This Tamil live stream is temporarily unavailable. Try reconnecting or switching channels."
+            "This live stream is temporarily unavailable. Try reconnecting or switching channels."
     }
 }

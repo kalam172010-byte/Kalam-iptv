@@ -2,8 +2,11 @@ package com.example
 
 import com.example.data.model.ChannelCategory
 import com.example.data.parser.M3uParser
+import com.example.data.repository.IptvRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class M3uParserTest {
@@ -57,5 +60,48 @@ class M3uParserTest {
         )
         assertEquals("Sun Music", autoInferred.name)
         assertEquals(ChannelCategory.MUSIC, autoInferred.category)
+    }
+
+    @Test
+    fun parsesUtf8BomAndExtVlcOptHeaders() {
+        val sampleWithBom = "\uFEFF#EXTM3U\n" +
+            "#EXTINF:-1 tvg-id=\"Polimer.in\" group-title=\"News\",Polimer News\n" +
+            "#EXTVLCOPT:http-user-agent=CustomPlayer/2.0\n" +
+            "#EXTVLCOPT:http-referrer=https://polimer.example.com/\n" +
+            "https://stream.example.com/polimer/index.m3u8\n"
+
+        val channels = M3uParser.parse(sampleWithBom)
+        assertEquals(1, channels.size)
+        assertEquals("Polimer News", channels.first().name)
+        assertEquals("CustomPlayer/2.0", channels.first().userAgent)
+        assertEquals("https://polimer.example.com/", channels.first().referrer)
+    }
+
+    @Test
+    fun audioXMpegUrlPlaylistIsNeverTreatedAsBinaryAudioStream() {
+        assertFalse(
+            IptvRepository.isBinaryMediaStream(
+                contentType = "audio/x-mpegurl",
+                url = "https://iptv-org.github.io/iptv/languages/tam.m3u"
+            )
+        )
+        assertFalse(
+            IptvRepository.isBinaryMediaStream(
+                contentType = "application/vnd.apple.mpegurl",
+                url = "https://example.com/playlist"
+            )
+        )
+        assertTrue(
+            IptvRepository.isBinaryMediaStream(
+                contentType = "video/mp4",
+                url = "https://cdn.example.com/live/channel"
+            )
+        )
+        assertTrue(
+            IptvRepository.isBinaryMediaStream(
+                contentType = "audio/mpeg",
+                url = "https://radio.example.com/tamilfm"
+            )
+        )
     }
 }

@@ -1,0 +1,1067 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.media.AudioManager
+import android.net.Uri
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.example.R
+import com.example.data.model.LocalMediaItem
+import com.example.data.model.LocalMediaType
+import com.example.ui.theme.LocalKalamColors
+import kotlinx.coroutines.delay
+
+@OptIn(UnstableApi::class)
+@Composable
+fun LocalMediaPlayerScreen(
+    initialMediaId: String,
+    allMediaItems: List<LocalMediaItem>,
+    onRecordPlayed: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findLocalActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val configuration = LocalConfiguration.current
+    val kalam = LocalKalamColors.current
+
+    var currentMediaId by remember(initialMediaId) { mutableStateOf(initialMediaId) }
+    val currentIndex = remember(allMediaItems, currentMediaId) {
+        allMediaItems.indexOfFirst { it.id == currentMediaId }.coerceAtLeast(0)
+    }
+    val currentItem = allMediaItems.getOrNull(currentIndex)
+    val isAudio = currentItem?.mediaType == LocalMediaType.AUDIO
+
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var isFullscreenForced by remember { mutableStateOf(false) }
+    val isFullScreenVideo = !isAudio && (isLandscape || isFullscreenForced)
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var currentPositionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var isSeeking by remember { mutableStateOf(false) }
+    var repeatOne by remember { mutableStateOf(false) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val initialVolume = remember(audioManager) {
+        if (audioManager != null) {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            (current.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0.85f
+        }
+    }
+    var volume by remember { mutableFloatStateOf(if (initialVolume > 0f) initialVolume else 0.85f) }
+    var isMuted by remember { mutableStateOf(false) }
+
+    val exoPlayer = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            playWhenReady = true
+        }
+    }
+
+    fun switchRelative(delta: Int) {
+        if (allMediaItems.size <= 1) return
+        val next = (currentIndex + delta + allMediaItems.size) % allMediaItems.size
+        currentMediaId = allMediaItems[next].id
+        controlsVisible = true
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    playbackError = null
+                    durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                } else if (playbackState == Player.STATE_ENDED && !repeatOne && allMediaItems.size > 1) {
+                    switchRelative(1)
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isPlaying = false
+                playbackError = "Could not play this file. Please re-pick it from your phone."
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(currentItem?.uriString) {
+        val item = currentItem ?: return@LaunchedEffect
+        playbackError = null
+        currentPositionMs = 0L
+        durationMs = item.durationMs.coerceAtLeast(0L)
+        onRecordPlayed(item.id)
+
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(item.uriString)))
+        exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        exoPlayer.volume = if (isMuted) 0f else volume
+        exoPlayer.playWhenReady = true
+        exoPlayer.prepare()
+    }
+
+    LaunchedEffect(repeatOne) {
+        exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    LaunchedEffect(volume, isMuted) {
+        exoPlayer.volume = if (isMuted) 0f else volume
+        if (!isMuted && audioManager != null) {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val target = (volume * max).toInt().coerceIn(0, max)
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+    }
+
+    // Smooth playback position ticker
+    LaunchedEffect(exoPlayer, currentItem?.id) {
+        while (true) {
+            if (!isSeeking) {
+                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val playerDur = exoPlayer.duration
+                if (playerDur > 0L) {
+                    durationMs = playerDur
+                }
+            }
+            delay(350)
+        }
+    }
+
+    // Auto-hide video HUD controls
+    LaunchedEffect(controlsVisible, isPlaying, isAudio) {
+        if (!isAudio && controlsVisible && isPlaying && playbackError == null) {
+            delay(4000)
+            controlsVisible = false
+        }
+    }
+
+    // Lifecycle pause/resume for video (keep audio controllable smoothly)
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        var wasPlaying = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    wasPlaying = exoPlayer.playWhenReady
+                    if (!isAudio) exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasPlaying && !isAudio && playbackError == null) {
+                        exoPlayer.play()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(activity, isFullScreenVideo) {
+        val window = activity?.window
+        if (!isAudio) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (isFullScreenVideo) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (window != null) {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    fun toggleVideoFullscreen() {
+        if (isFullScreenVideo) {
+            isFullscreenForced = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            isFullscreenForced = true
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    fun handleBack() {
+        if (isFullScreenVideo) {
+            isFullscreenForced = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            onBack()
+        }
+    }
+
+    BackHandler { handleBack() }
+
+    if (currentItem == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Media file not found",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(onClick = onBack) {
+                    Text(stringResource(R.string.cd_back))
+                }
+            }
+        }
+        return
+    }
+
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val sliderFraction = (currentPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isAudio) MaterialTheme.colorScheme.background else Color.Black)
+            .let { mod ->
+                if (!isFullScreenVideo) mod.statusBarsPadding().navigationBarsPadding() else mod
+            }
+            .testTag("local_media_player_screen")
+    ) {
+        if (isAudio) {
+            // MP3 Neon Audio Stage
+            Mp3AudioStage(
+                item = currentItem,
+                isPlaying = isPlaying,
+                playbackError = playbackError,
+                currentPositionMs = currentPositionMs,
+                durationMs = durationMs,
+                sliderFraction = sliderFraction,
+                repeatOne = repeatOne,
+                volume = volume,
+                isMuted = isMuted,
+                hasMultiple = allMediaItems.size > 1,
+                onBack = { handleBack() },
+                onSeekStart = { isSeeking = true },
+                onSeekChange = { frac ->
+                    isSeeking = true
+                    currentPositionMs = (frac * safeDuration).toLong()
+                },
+                onSeekFinish = {
+                    exoPlayer.seekTo(currentPositionMs)
+                    isSeeking = false
+                },
+                onRewind10 = {
+                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                },
+                onForward10 = {
+                    exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration))
+                },
+                onTogglePlayPause = {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                },
+                onPrev = { switchRelative(-1) },
+                onNext = { switchRelative(1) },
+                onToggleRepeat = { repeatOne = !repeatOne },
+                onToggleMute = { isMuted = !isMuted },
+                onVolumeChange = { newVol ->
+                    volume = newVol
+                    if (newVol > 0f && isMuted) isMuted = false
+                }
+            )
+        } else {
+            // MP4 Full-Screen Video Stage
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isFullScreenVideo) {
+                            Modifier.fillMaxSize()
+                        } else {
+                            Modifier.aspectRatio(16f / 9f)
+                        }
+                    )
+                    .background(Color.Black)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        controlsVisible = !controlsVisible
+                    }
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            keepScreenOn = true
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            player = exoPlayer
+                        }
+                    },
+                    update = { view ->
+                        view.player = exoPlayer
+                        view.resizeMode = resizeMode
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (playbackError != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEE080B14))
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = playbackError.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = controlsVisible && playbackError == null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xCC080B14),
+                                        Color(0x28080B14),
+                                        Color(0xE0080B14)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = if (isFullScreenVideo) 20.dp else 8.dp, vertical = 6.dp)
+                    ) {
+                        // Top Bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { handleBack() },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("local_player_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = Color.White
+                                )
+                            }
+                            Text(
+                                text = currentItem.title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    resizeMode = when (resizeMode) {
+                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AspectRatio,
+                                    contentDescription = stringResource(R.string.cd_aspect_ratio),
+                                    tint = Color.White
+                                )
+                            }
+                        }
+
+                        // Center Controls (-10s / Play-Pause / +10s)
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                    controlsVisible = true
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Replay10,
+                                    contentDescription = stringResource(R.string.cd_rewind_10),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                                        )
+                                    )
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                    .clickable {
+                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        controlsVisible = true
+                                    }
+                                    .testTag("local_video_play_pause"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.cd_play_pause),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(safeDuration))
+                                    controlsVisible = true
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Forward10,
+                                    contentDescription = stringResource(R.string.cd_forward_10),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+
+                        // Bottom Seek Bar + Fullscreen Toggle
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = formatMediaDuration(currentPositionMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                                Slider(
+                                    value = sliderFraction,
+                                    onValueChange = { frac ->
+                                        isSeeking = true
+                                        currentPositionMs = (frac * safeDuration).toLong()
+                                        controlsVisible = true
+                                    },
+                                    onValueChangeFinished = {
+                                        exoPlayer.seekTo(currentPositionMs)
+                                        isSeeking = false
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = kalam.neonCyan,
+                                        activeTrackColor = kalam.neonCyan,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = formatMediaDuration(durationMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                                IconButton(
+                                    onClick = { toggleVideoFullscreen() },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFullScreenVideo) {
+                                            Icons.Filled.FullscreenExit
+                                        } else {
+                                            Icons.Filled.Fullscreen
+                                        },
+                                        contentDescription = stringResource(R.string.cd_fullscreen),
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Companion Queue List below (for Portrait MP4 and for MP3 Audio)
+        if (!isFullScreenVideo) {
+            val queueItems = remember(allMediaItems, currentItem.id) {
+                allMediaItems.filter { it.id != currentItem.id }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                if (!isAudio) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentItem.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${currentItem.mediaType.badgeLabel} • ${formatMediaDuration(durationMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = kalam.neonCyan
+                                )
+                            }
+                            IconButton(
+                                onClick = { isMuted = !isMuted },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isMuted) {
+                                        Icons.AutoMirrored.Filled.VolumeOff
+                                    } else {
+                                        Icons.AutoMirrored.Filled.VolumeUp
+                                    },
+                                    contentDescription = stringResource(R.string.cd_mute),
+                                    tint = kalam.neonCyan
+                                )
+                            }
+                            IconButton(
+                                onClick = { toggleVideoFullscreen() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Fullscreen,
+                                    contentDescription = stringResource(R.string.cd_fullscreen),
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (queueItems.isNotEmpty()) {
+                        item(key = "phone_queue_header") {
+                            Text(
+                                text = stringResource(R.string.local_media_queue),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
+                        items(queueItems, key = { "q_${it.id}" }) { nextItem ->
+                            LocalMediaRowCard(
+                                item = nextItem,
+                                isPlaying = false,
+                                onClick = {
+                                    currentMediaId = nextItem.id
+                                    controlsVisible = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Mp3AudioStage(
+    item: LocalMediaItem,
+    isPlaying: Boolean,
+    playbackError: String?,
+    currentPositionMs: Long,
+    durationMs: Long,
+    sliderFraction: Float,
+    repeatOne: Boolean,
+    volume: Float,
+    isMuted: Boolean,
+    hasMultiple: Boolean,
+    onBack: () -> Unit,
+    onSeekStart: () -> Unit,
+    onSeekChange: (Float) -> Unit,
+    onSeekFinish: () -> Unit,
+    onRewind10: () -> Unit,
+    onForward10: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleRepeat: () -> Unit,
+    onToggleMute: () -> Unit,
+    onVolumeChange: (Float) -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    val infiniteTransition = rememberInfiniteTransition(label = "mp3_pulse")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mp3_ring"
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+        border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Top Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("local_player_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Text(
+                    text = "MP3 AUDIO PLAYER",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = kalam.neonCyan
+                )
+
+                IconButton(
+                    onClick = onToggleRepeat,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("mp3_repeat_button")
+                ) {
+                    Icon(
+                        imageVector = if (repeatOne) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = stringResource(R.string.cd_repeat_toggle),
+                        tint = if (repeatOne) kalam.neonCyan else kalam.subtleText
+                    )
+                }
+            }
+
+            // Neon Pulse Visualizer Emblem
+            Box(
+                modifier = Modifier.size(152.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val maxR = size.minDimension / 2f
+                    if (isPlaying) {
+                        val r1 = maxR * (0.45f + 0.52f * pulse)
+                        drawCircle(
+                            color = kalam.neonCyan.copy(alpha = (1f - pulse) * 0.55f),
+                            radius = r1,
+                            center = center,
+                            style = Stroke(width = 3f)
+                        )
+                        val p2 = (pulse + 0.5f) % 1f
+                        val r2 = maxR * (0.45f + 0.52f * p2)
+                        drawCircle(
+                            color = kalam.neonPurple.copy(alpha = (1f - p2) * 0.55f),
+                            radius = r2,
+                            center = center,
+                            style = Stroke(width = 3f)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                            )
+                        )
+                        .border(2.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = playbackError ?: item.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (playbackError != null) MaterialTheme.colorScheme.error else kalam.subtleText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Seek Slider
+            Slider(
+                value = sliderFraction,
+                onValueChange = { frac ->
+                    onSeekStart()
+                    onSeekChange(frac)
+                },
+                onValueChangeFinished = onSeekFinish,
+                colors = SliderDefaults.colors(
+                    thumbColor = kalam.neonCyan,
+                    activeTrackColor = kalam.neonCyan,
+                    inactiveTrackColor = kalam.cardBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mp3_seek_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatMediaDuration(currentPositionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = kalam.subtleText
+                )
+                Text(
+                    text = formatMediaDuration(durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = kalam.subtleText
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Transport Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onPrev,
+                    enabled = hasMultiple,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipPrevious,
+                        contentDescription = stringResource(R.string.player_prev_channel),
+                        tint = if (hasMultiple) Color.White else kalam.subtleText.copy(alpha = 0.4f)
+                    )
+                }
+
+                IconButton(
+                    onClick = onRewind10,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Replay10,
+                        contentDescription = stringResource(R.string.cd_rewind_10),
+                        tint = Color.White
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                            )
+                        )
+                        .clickable(onClick = onTogglePlayPause)
+                        .testTag("mp3_play_pause_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onForward10,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Forward10,
+                        contentDescription = stringResource(R.string.cd_forward_10),
+                        tint = Color.White
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    enabled = hasMultiple,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipNext,
+                        contentDescription = stringResource(R.string.player_next_channel),
+                        tint = if (hasMultiple) Color.White else kalam.subtleText.copy(alpha = 0.4f)
+                    )
+                }
+            }
+
+            // Compact Volume Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isMuted || volume == 0f) {
+                            Icons.AutoMirrored.Filled.VolumeOff
+                        } else {
+                            Icons.AutoMirrored.Filled.VolumeUp
+                        },
+                        contentDescription = stringResource(R.string.cd_mute),
+                        tint = if (isMuted) MaterialTheme.colorScheme.error else kalam.neonCyan
+                    )
+                }
+                Slider(
+                    value = if (isMuted) 0f else volume,
+                    onValueChange = onVolumeChange,
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = kalam.neonPurple,
+                        activeTrackColor = kalam.neonPurple,
+                        inactiveTrackColor = kalam.cardBorder
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+private fun Context.findLocalActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}

@@ -31,6 +31,26 @@ class IptvRepository(
             .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
+
+        internal fun isPlaylistContentType(contentType: String): Boolean {
+            val lower = contentType.lowercase()
+            return lower.contains("mpegurl") ||
+                lower.contains("m3u") ||
+                lower.contains("text/") ||
+                lower.contains("octet-stream")
+        }
+
+        internal fun isBinaryMediaStream(contentType: String, url: String): Boolean {
+            val lowerUrl = url.lowercase().substringBefore('?')
+            if (lowerUrl.endsWith(".m3u") || lowerUrl.endsWith(".m3u8")) {
+                return false
+            }
+            val lowerType = contentType.lowercase()
+            if (isPlaylistContentType(lowerType)) {
+                return false
+            }
+            return lowerType.startsWith("video/") || lowerType.startsWith("audio/")
+        }
     }
 
     val allChannels: Flow<List<Channel>> = channelDao.observeAllChannels().map { list ->
@@ -102,7 +122,9 @@ class IptvRepository(
                     streamUrl = item.streamUrl,
                     logoUrl = item.logoUrl,
                     rawGroup = item.rawGroup,
-                    categoryKey = item.category.key
+                    categoryKey = item.category.key,
+                    userAgent = item.userAgent,
+                    referrer = item.referrer
                 )
             }
 
@@ -120,8 +142,12 @@ class IptvRepository(
     ): List<ParsedM3uChannel> {
         val lowerUrl = targetUrl.lowercase().substringBefore('?')
 
-        // Direct binary media stream extensions (e.g. .ts, .mp4, .mkv) -> treat directly as a playable live stream
-        if (lowerUrl.endsWith(".ts") || lowerUrl.endsWith(".mp4") || lowerUrl.endsWith(".mkv")) {
+        // Direct binary media stream extensions (e.g. .ts, .mp4, .mp3, .mkv)
+        if (lowerUrl.endsWith(".ts") ||
+            lowerUrl.endsWith(".mp4") ||
+            lowerUrl.endsWith(".mp3") ||
+            lowerUrl.endsWith(".mkv")
+        ) {
             return listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
         }
 
@@ -133,15 +159,15 @@ class IptvRepository(
         return try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    // If server blocks plain GET or returns non-200 on a direct .m3u8 stream that ExoPlayer might still play
                     if (lowerUrl.endsWith(".m3u8")) {
                         return listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
                     }
                     throw IOException("Streaming server returned HTTP ${response.code}")
                 }
 
-                val contentType = response.header("Content-Type").orEmpty().lowercase()
-                if (contentType.startsWith("video/") || contentType.startsWith("audio/")) {
+                val contentType = response.header("Content-Type").orEmpty()
+                // Note: .m3u playlists are commonly served as "audio/x-mpegurl" — never treat them as binary audio!
+                if (isBinaryMediaStream(contentType, targetUrl)) {
                     return listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
                 }
 
@@ -156,20 +182,21 @@ class IptvRepository(
                         listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
                     }
 
-                    // Case 2: Standard M3U IPTV channel playlist (#EXTINF...) or plain list of URLs
+                    // Case 2: Standard M3U IPTV channel playlist (#EXTINF...)
                     else -> {
                         val parsed = M3uParser.parse(bodyText)
                         if (parsed.isNotEmpty()) {
                             parsed
+                        } else if (lowerUrl.endsWith(".m3u")) {
+                            throw IOException("No valid channels found inside this M3U playlist")
                         } else {
-                            // Fallback: treat the link itself as a direct playable live stream
+                            // Direct live stream URL without .m3u8 extension
                             listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
                         }
                     }
                 }
             }
         } catch (e: Exception) {
-            // If it's an explicit .m3u8 link, still allow saving it so ExoPlayer can connect directly
             if (lowerUrl.endsWith(".m3u8")) {
                 listOf(M3uParser.createDirectStreamChannel(targetUrl, customTitle))
             } else {

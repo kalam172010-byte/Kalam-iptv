@@ -13,7 +13,9 @@ data class ChannelEntity(
     val streamUrl: String,
     val logoUrl: String?,
     val rawGroup: String,
-    val categoryKey: String
+    val categoryKey: String,
+    val userAgent: String? = null,
+    val referrer: String? = null
 )
 
 @Entity(tableName = "channel_user_state")
@@ -35,6 +37,8 @@ data class ChannelWithState(
         logoUrl = channel.logoUrl,
         rawGroup = channel.rawGroup,
         category = ChannelCategory.fromKey(channel.categoryKey) ?: ChannelCategory.OTHER,
+        userAgent = channel.userAgent,
+        referrer = channel.referrer,
         isFavorite = isFavorite == true,
         lastWatchedAt = lastWatchedAt ?: 0L
     )

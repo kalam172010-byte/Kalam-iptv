@@ -7,9 +7,14 @@ object Routes {
     const val CATEGORIES = "categories"
     const val FAVORITES = "favorites"
     const val SETTINGS = "settings"
+    const val LOCAL_MEDIA = "local_media"
     const val PLAYER_BASE = "player"
     const val PLAYER_ARG_CHANNEL_ID = "channelId"
     const val PLAYER_ROUTE = "$PLAYER_BASE/{$PLAYER_ARG_CHANNEL_ID}"
+    const val LOCAL_PLAYER_BASE = "local_player"
+    const val LOCAL_PLAYER_ARG_ID = "mediaId"
+    const val LOCAL_PLAYER_ROUTE = "$LOCAL_PLAYER_BASE/{$LOCAL_PLAYER_ARG_ID}"
 
     fun playerRoute(channelId: String): String = "$PLAYER_BASE/$channelId"
+    fun localPlayerRoute(mediaId: String): String = "$LOCAL_PLAYER_BASE/$mediaId"
 }
