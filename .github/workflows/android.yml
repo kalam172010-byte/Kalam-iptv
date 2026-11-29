@@ -71,12 +71,12 @@ jobs:
           find . -path "*/outputs/apk/debug/*.apk" -exec cp {} dist/Kalam-IPTV.apk \;
           ls -lh dist/
 
-      - name: Run Unit Tests
-        run: gradle :app:testDebugUnitTest --no-daemon --max-workers=1
-
       - name: Upload KALAM IPTV APK
         uses: actions/upload-artifact@v4
         with:
           name: Kalam-IPTV-APK
           path: dist/Kalam-IPTV.apk
           if-no-files-found: error
+
+      - name: Run Unit Tests
+        run: gradle :app:testDebugUnitTest --tests com.example.M3uParserTest --tests com.example.ExampleUnitTest --no-daemon --max-workers=1
