@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -156,6 +157,7 @@ fun LocalMediaPlayerScreen(
     initialMediaId: String,
     allMediaItems: List<LocalMediaItem>,
     onRecordPlayed: (String) -> Unit,
+    onMoveToPrivateFolder: ((LocalMediaItem) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -548,6 +550,7 @@ fun LocalMediaPlayerScreen(
     }
 
     if (isPhoto) {
+        val canMoveToPrivate = onMoveToPrivateFolder != null && !currentItem.subtitle.startsWith("Private Folder")
         PhotoViewerStage(
             item = currentItem,
             hasMultiplePhotos = sameTypeQueue.size > 1,
@@ -555,6 +558,19 @@ fun LocalMediaPlayerScreen(
             totalPhotosCount = sameTypeQueue.size,
             onPrevPhoto = { switchRelative(-1) },
             onNextPhoto = { switchRelative(1) },
+            onMoveToPrivateFolder = if (canMoveToPrivate) {
+                {
+                    val targetItem = currentItem
+                    if (sameTypeQueue.size > 1) {
+                        switchRelative(1)
+                    } else {
+                        onBack()
+                    }
+                    onMoveToPrivateFolder?.invoke(targetItem)
+                }
+            } else {
+                null
+            },
             onBack = { handleBack() }
         )
         return
@@ -1232,6 +1248,7 @@ private fun PhotoViewerStage(
     totalPhotosCount: Int,
     onPrevPhoto: () -> Unit,
     onNextPhoto: () -> Unit,
+    onMoveToPrivateFolder: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val kalam = LocalKalamColors.current
@@ -1344,6 +1361,32 @@ private fun PhotoViewerStage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    if (onMoveToPrivateFolder != null) {
+                        Button(
+                            onClick = onMoveToPrivateFolder,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = kalam.neonPurple,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .testTag("photo_viewer_move_to_folder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Move to Folder",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
 
                     if (scale > 1.05f) {

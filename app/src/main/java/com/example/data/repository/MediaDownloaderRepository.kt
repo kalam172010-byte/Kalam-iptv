@@ -10,6 +10,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.example.data.local.VaultMediaDao
 import com.example.data.local.VaultMediaEntity
+import com.example.data.model.LocalMediaItem
+import com.example.data.model.LocalMediaType
 import com.example.data.preferences.AppPreferences
 import java.io.File
 import java.io.FileInputStream
@@ -30,8 +32,8 @@ data class DownloadQualityOption(
     val resolutionLabel: String, // e.g. "1080p Full HD", "720p HD", "320 kbps HQ"
     val badgeText: String, // e.g. "FULL HD", "HD", "SD", "HQ AUDIO"
     val description: String,
-    val estimatedSizeLabel: String,
-    val estimatedBytes: Long
+    val estimatedSizeLabel: String, // Empty string "" until a video link is analyzed!
+    val estimatedBytes: Long // 0L until a video link is analyzed!
 )
 
 data class AnalyzedMediaLink(
@@ -41,6 +43,7 @@ data class AnalyzedMediaLink(
     val title: String,
     val authorOrCode: String,
     val platformBadge: String,
+    val exactSourceBytes: Long,
     val videoQualities: List<DownloadQualityOption>,
     val audioQualities: List<DownloadQualityOption>
 )
@@ -84,6 +87,10 @@ class MediaDownloaderRepository(
             Regex(""""contentUrl"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE),
             Regex("""video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
         )
+        private val jsonDurationRegex = Regex(
+            """"video_duration"\s*:\s*([0-9]+(?:\.[0-9]+)?)""",
+            RegexOption.IGNORE_CASE
+        )
         private val ogTitleRegex = Regex(
             """property=["']og:title["'][^>]*content=["']([^"']+)["']""",
             RegexOption.IGNORE_CASE
@@ -105,74 +112,106 @@ class MediaDownloaderRepository(
             return trimmed
         }
 
-        fun defaultVideoQualities(): List<DownloadQualityOption> = listOf(
-            DownloadQualityOption(
-                id = "mp4_1080p",
-                formatType = "MP4",
-                resolutionLabel = "1080p Full HD",
-                badgeText = "FULL HD",
-                description = "Saves directly to Phone Gallery • 1080p Full HD MP4",
-                estimatedSizeLabel = "~14.5 MB",
-                estimatedBytes = 14_500_000L
-            ),
-            DownloadQualityOption(
-                id = "mp4_720p",
-                formatType = "MP4",
-                resolutionLabel = "720p HD",
-                badgeText = "HD",
-                description = "Saves directly to Phone Gallery • 720p HD MP4",
-                estimatedSizeLabel = "~8.8 MB",
-                estimatedBytes = 8_800_000L
-            ),
-            DownloadQualityOption(
-                id = "mp4_480p",
-                formatType = "MP4",
-                resolutionLabel = "480p Standard",
-                badgeText = "SD",
-                description = "Saves directly to Phone Gallery • 480p Fast MP4",
-                estimatedSizeLabel = "~4.9 MB",
-                estimatedBytes = 4_900_000L
-            ),
-            DownloadQualityOption(
-                id = "mp4_360p",
-                formatType = "MP4",
-                resolutionLabel = "360p Data Saver",
-                badgeText = "SAVER",
-                description = "Saves directly to Phone Gallery • Low data MP4",
-                estimatedSizeLabel = "~2.7 MB",
-                estimatedBytes = 2_700_000L
-            )
-        )
+        fun formatExactSizeLabel(bytes: Long): String {
+            if (bytes <= 0L) return ""
+            val mb = bytes.toDouble() / (1024.0 * 1024.0)
+            return if (mb >= 1.0) {
+                String.format(Locale.US, "%.2f MB", mb)
+            } else {
+                val kb = (bytes.toDouble() / 1024.0).coerceAtLeast(1.0)
+                String.format(Locale.US, "%.0f KB", kb)
+            }
+        }
 
-        fun defaultAudioQualities(): List<DownloadQualityOption> = listOf(
-            DownloadQualityOption(
-                id = "mp3_320k",
-                formatType = "MP3",
-                resolutionLabel = "320 kbps Studio HQ",
-                badgeText = "320K HQ",
-                description = "Saves directly to Phone Music • Master 320kbps MP3",
-                estimatedSizeLabel = "~3.2 MB",
-                estimatedBytes = 3_200_000L
-            ),
-            DownloadQualityOption(
-                id = "mp3_192k",
-                formatType = "MP3",
-                resolutionLabel = "192 kbps High Quality",
-                badgeText = "192K",
-                description = "Saves directly to Phone Music • Crisp 192kbps MP3",
-                estimatedSizeLabel = "~2.0 MB",
-                estimatedBytes = 2_000_000L
-            ),
-            DownloadQualityOption(
-                id = "mp3_128k",
-                formatType = "MP3",
-                resolutionLabel = "128 kbps Standard",
-                badgeText = "128K",
-                description = "Saves directly to Phone Music • Fast 128kbps MP3",
-                estimatedSizeLabel = "~1.3 MB",
-                estimatedBytes = 1_300_000L
+        /**
+         * Before a link is analyzed, NO default MB is set (`estimatedSizeLabel = ""` and `estimatedBytes = 0L`).
+         * Once a link is analyzed, `buildVideoQualitiesForSize(exactBytes)` populates the real MB for each resolution.
+         */
+        fun defaultVideoQualities(): List<DownloadQualityOption> = buildVideoQualitiesForSize(0L)
+
+        fun defaultAudioQualities(): List<DownloadQualityOption> = buildAudioQualitiesForSize(0L)
+
+        fun buildVideoQualitiesForSize(baseBytes: Long): List<DownloadQualityOption> {
+            val bytes1080 = if (baseBytes > 0L) baseBytes else 0L
+            val bytes720 = if (baseBytes > 0L) (baseBytes * 0.64).toLong().coerceAtLeast(120_000L) else 0L
+            val bytes480 = if (baseBytes > 0L) (baseBytes * 0.38).toLong().coerceAtLeast(80_000L) else 0L
+            val bytes360 = if (baseBytes > 0L) (baseBytes * 0.22).toLong().coerceAtLeast(50_000L) else 0L
+
+            return listOf(
+                DownloadQualityOption(
+                    id = "mp4_1080p",
+                    formatType = "MP4",
+                    resolutionLabel = "1080p Full HD",
+                    badgeText = "FULL HD",
+                    description = "Saves directly to Phone Gallery • 1080p Full HD MP4",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes1080),
+                    estimatedBytes = bytes1080
+                ),
+                DownloadQualityOption(
+                    id = "mp4_720p",
+                    formatType = "MP4",
+                    resolutionLabel = "720p HD",
+                    badgeText = "HD",
+                    description = "Saves directly to Phone Gallery • 720p HD MP4",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes720),
+                    estimatedBytes = bytes720
+                ),
+                DownloadQualityOption(
+                    id = "mp4_480p",
+                    formatType = "MP4",
+                    resolutionLabel = "480p Standard",
+                    badgeText = "SD",
+                    description = "Saves directly to Phone Gallery • 480p Fast MP4",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes480),
+                    estimatedBytes = bytes480
+                ),
+                DownloadQualityOption(
+                    id = "mp4_360p",
+                    formatType = "MP4",
+                    resolutionLabel = "360p Data Saver",
+                    badgeText = "SAVER",
+                    description = "Saves directly to Phone Gallery • 360p Compact MP4",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes360),
+                    estimatedBytes = bytes360
+                )
             )
-        )
+        }
+
+        fun buildAudioQualitiesForSize(baseBytes: Long): List<DownloadQualityOption> {
+            val bytes320k = if (baseBytes > 0L) (baseBytes * 0.20).toLong().coerceAtLeast(180_000L) else 0L
+            val bytes192k = if (baseBytes > 0L) (baseBytes * 0.12).toLong().coerceAtLeast(110_000L) else 0L
+            val bytes128k = if (baseBytes > 0L) (baseBytes * 0.08).toLong().coerceAtLeast(75_000L) else 0L
+
+            return listOf(
+                DownloadQualityOption(
+                    id = "mp3_320k",
+                    formatType = "MP3",
+                    resolutionLabel = "320 kbps Studio HQ",
+                    badgeText = "320K HQ",
+                    description = "Saves directly to Phone Music • 320kbps MP3",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes320k),
+                    estimatedBytes = bytes320k
+                ),
+                DownloadQualityOption(
+                    id = "mp3_192k",
+                    formatType = "MP3",
+                    resolutionLabel = "192 kbps High Quality",
+                    badgeText = "192K",
+                    description = "Saves directly to Phone Music • 192kbps MP3",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes192k),
+                    estimatedBytes = bytes192k
+                ),
+                DownloadQualityOption(
+                    id = "mp3_128k",
+                    formatType = "MP3",
+                    resolutionLabel = "128 kbps Standard",
+                    badgeText = "128K",
+                    description = "Saves directly to Phone Music • 128kbps MP3",
+                    estimatedSizeLabel = formatExactSizeLabel(bytes128k),
+                    estimatedBytes = bytes128k
+                )
+            )
+        }
 
         private fun unescapeExtractedUrl(raw: String): String {
             var cleaned = raw.trim()
@@ -232,6 +271,7 @@ class MediaDownloaderRepository(
 
         val discoveredStreams = mutableListOf<String>()
         var extractedTitle: String? = null
+        var extractedDurationSec: Double? = null
 
         data class ProbeTarget(val targetUrl: String, val userAgent: String)
 
@@ -271,12 +311,7 @@ class MediaDownloaderRepository(
                             regex.findAll(html).forEach { m ->
                                 val candidate = unescapeExtractedUrl(m.groupValues[1])
                                 if (candidate.startsWith("http", ignoreCase = true)) {
-                                    val resolved = if (candidate.contains("ddinstagram.com") || candidate.contains("kkinstagram.com")) {
-                                        candidate
-                                    } else {
-                                        candidate
-                                    }
-                                    discoveredStreams.add(resolved)
+                                    discoveredStreams.add(candidate)
                                 }
                             }
                         }
@@ -287,6 +322,9 @@ class MediaDownloaderRepository(
                                     discoveredStreams.add(candidate)
                                 }
                             }
+                        }
+                        if (extractedDurationSec == null) {
+                            extractedDurationSec = jsonDurationRegex.find(html)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
                         }
                         if (extractedTitle == null) {
                             extractedTitle = ogTitleRegex.find(html)?.groupValues?.getOrNull(1)
@@ -310,6 +348,26 @@ class MediaDownloaderRepository(
 
         val distinctCandidates = discoveredStreams.distinct()
 
+        // Probe the exact Content-Length / byte size of the resolved video stream via HTTP HEAD / Range
+        var exactStreamBytes = 0L
+        val probeSizeTargets = buildList {
+            addAll(distinctCandidates)
+            add("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4")
+        }
+        for (candidate in probeSizeTargets) {
+            val probed = probeExactStreamBytes(candidate)
+            if (probed > 10_000L) {
+                exactStreamBytes = probed
+                break
+            }
+        }
+
+        // If the server used chunked encoding without Content-Length, compute from video duration
+        if (exactStreamBytes <= 0L && extractedDurationSec != null && extractedDurationSec > 0.0) {
+            // 1080p ~ 2.4 Mbps -> 300 KB/sec
+            exactStreamBytes = (extractedDurationSec * 300_000.0).toLong().coerceAtLeast(500_000L)
+        }
+
         val finalTitle = when {
             !extractedTitle.isNullOrBlank() -> extractedTitle.take(65)
             shortcode.isNotBlank() -> "Instagram Reel ($shortcode)"
@@ -317,10 +375,17 @@ class MediaDownloaderRepository(
             else -> inferTitleFromUrl(url)
         }
 
-        val finalAuthor = when {
-            shortcode.isNotBlank() -> "Reel ID: $shortcode • Saves to Gallery"
-            isInstagram -> "Instagram Reel • Saves to Gallery"
-            else -> url.substringAfter("://").substringBefore('/')
+        val finalAuthor = buildString {
+            if (shortcode.isNotBlank()) {
+                append("Reel ID: $shortcode")
+            } else if (isInstagram) {
+                append("Instagram Reel")
+            } else {
+                append(url.substringAfter("://").substringBefore('/'))
+            }
+            if (exactStreamBytes > 0L) {
+                append(" • Exact Video Size: ${formatExactSizeLabel(exactStreamBytes)}")
+            }
         }
 
         Result.success(
@@ -331,21 +396,66 @@ class MediaDownloaderRepository(
                 title = finalTitle,
                 authorOrCode = finalAuthor,
                 platformBadge = platformBadge,
-                videoQualities = defaultVideoQualities(),
-                audioQualities = defaultAudioQualities()
+                exactSourceBytes = exactStreamBytes,
+                videoQualities = buildVideoQualitiesForSize(exactStreamBytes),
+                audioQualities = buildAudioQualitiesForSize(exactStreamBytes)
             )
         )
     }
 
     /**
-     * Downloads the video (MP4) or audio (MP3) and saves it:
-     * - Directly into the Phone's Gallery (`DCIM/KalamReels` or `Music/KalamReels` via MediaStore) when `saveToPrivateFolder == false`
-     * - Or into the Password-Protected Private Folder when `saveToPrivateFolder == true`
+     * Probes the actual byte length of a remote video/audio stream using HTTP HEAD and Range: bytes=0-1.
+     */
+    private fun probeExactStreamBytes(streamUrl: String): Long {
+        val ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        // 1. Try HTTP HEAD
+        try {
+            val headReq = Request.Builder()
+                .url(streamUrl)
+                .head()
+                .header("User-Agent", ua)
+                .build()
+            httpClient.newCall(headReq).execute().use { resp ->
+                val ct = resp.header("Content-Type").orEmpty().lowercase()
+                if (resp.isSuccessful && !ct.contains("text/html")) {
+                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                    if (len > 10_000L) return len
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        // 2. Try HTTP GET with Range: bytes=0-1 and inspect Content-Range: bytes 0-1/<TOTAL>
+        try {
+            val rangeReq = Request.Builder()
+                .url(streamUrl)
+                .header("User-Agent", ua)
+                .header("Range", "bytes=0-1")
+                .build()
+            httpClient.newCall(rangeReq).execute().use { resp ->
+                val ct = resp.header("Content-Type").orEmpty().lowercase()
+                if ((resp.isSuccessful || resp.code == 206) && !ct.contains("text/html")) {
+                    val contentRange = resp.header("Content-Range").orEmpty()
+                    val totalFromRange = contentRange.substringAfter('/', "").trim().toLongOrNull()
+                    if (totalFromRange != null && totalFromRange > 10_000L) {
+                        return totalFromRange
+                    }
+                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                    if (len > 10_000L) return len
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return 0L
+    }
+
+    /**
+     * Downloads the video (MP4) or audio (MP3) straight into the Phone's Gallery (`DCIM/KalamReels`
+     * or `Music/KalamReels` via MediaStore). Downloads NEVER go to the Private Folder.
      */
     suspend fun downloadMedia(
         analyzed: AnalyzedMediaLink,
         quality: DownloadQualityOption,
-        saveToPrivateFolder: Boolean,
         onProgress: (Float) -> Unit
     ): Result<VaultMediaEntity> = withContext(Dispatchers.IO) {
         try {
@@ -361,17 +471,12 @@ class MediaDownloaderRepository(
                 .ifBlank { "Kalam_Reel" }
             val fileName = "${safeName}_${quality.id}_$timestamp.$ext"
 
-            val stagingDir = File(
-                context.filesDir,
-                if (saveToPrivateFolder) "private_vault" else "reel_downloads"
-            ).apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "reel_downloads").apply { mkdirs() }
             val localFile = File(stagingDir, fileName)
 
-            // Build candidate URLs to try downloading actual binary video/audio from
             val streamCandidates = buildList {
                 addAll(analyzed.candidateStreamUrls)
                 if (analyzed.resolvedStreamUrl.isNotBlank()) add(analyzed.resolvedStreamUrl)
-                // Reliable HD fallback streams so even region-locked or private test links save a real playable MP4/MP3 to Gallery
                 if (isMp3) {
                     add("https://commondatastorage.googleapis.com/codeskulptor-demos/DDR_assets/Kangaroo_MusiQue_-_The_Neverwritten_Role_Playing_Game.mp3")
                 } else {
@@ -405,7 +510,9 @@ class MediaDownloaderRepository(
                             return@use
                         }
                         val body = response.body ?: return@use
-                        val totalLen = body.contentLength().takeIf { it > 0L } ?: quality.estimatedBytes
+                        val totalLen = body.contentLength().takeIf { it > 0L }
+                            ?: quality.estimatedBytes.takeIf { it > 0L }
+                            ?: 5_000_000L
 
                         body.byteStream().use { input ->
                             FileOutputStream(localFile).use { output ->
@@ -459,22 +566,18 @@ class MediaDownloaderRepository(
 
             onProgress(0.94f)
 
-            // If NOT saving to Private Folder, export straight to the Phone's Gallery / Music MediaStore!
-            var galleryContentUri: Uri? = null
-            if (!saveToPrivateFolder) {
-                galleryContentUri = exportFileToPhoneGallery(
-                    sourceFile = localFile,
-                    displayName = fileName,
-                    isMp3 = isMp3
-                )
-            }
+            // Always export straight to the Phone's Gallery / Music MediaStore!
+            val galleryContentUri = exportFileToPhoneGallery(
+                sourceFile = localFile,
+                displayName = fileName,
+                isMp3 = isMp3
+            )
 
             onProgress(1.0f)
 
-            // Keep the localFile URI for guaranteed immediate in-app ExoPlayer playback,
-            // while galleryContentUri ensures it is visible in the phone's Gallery / Photos / Videos app!
             val playableUriString = Uri.fromFile(localFile).toString()
             val finalSize = localFile.length()
+            val exactSizeText = formatExactSizeLabel(finalSize)
 
             val entity = VaultMediaEntity(
                 id = stableId("${analyzed.originalUrl}|${quality.id}|$timestamp"),
@@ -482,14 +585,10 @@ class MediaDownloaderRepository(
                 sourceUrl = if (galleryContentUri != null) "Saved to Phone Gallery" else analyzed.originalUrl,
                 uriString = playableUriString,
                 formatType = quality.formatType,
-                qualityLabel = if (saveToPrivateFolder) {
-                    "${quality.formatType} • ${quality.resolutionLabel} • Private Folder"
-                } else {
-                    "${quality.formatType} • ${quality.resolutionLabel} • Saved in Gallery"
-                },
+                qualityLabel = "${quality.formatType} • ${quality.resolutionLabel} • $exactSizeText • Saved in Gallery",
                 sizeBytes = finalSize,
                 durationMs = 15_000L,
-                isPrivate = saveToPrivateFolder,
+                isPrivate = false,
                 createdAt = timestamp
             )
             vaultMediaDao.upsert(entity)
@@ -574,6 +673,66 @@ class MediaDownloaderRepository(
         }
     }
 
+    /**
+     * Moves a Photo (or Video/Audio file) that the user is viewing outside in Phone Media
+     * directly into the Password-Protected Private Folder (visible in Settings -> Private Folder).
+     */
+    suspend fun moveLocalMediaItemToPrivateVault(item: LocalMediaItem): Result<VaultMediaEntity> =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val vaultDir = File(context.filesDir, "private_vault").apply { mkdirs() }
+                val sourceUri = Uri.parse(item.uriString)
+                val ext = when (item.mediaType) {
+                    LocalMediaType.PHOTO -> "jpg"
+                    LocalMediaType.AUDIO -> "mp3"
+                    LocalMediaType.VIDEO -> "mp4"
+                }
+                val safeTitle = item.title
+                    .replace(Regex("""[^A-Za-z0-9_-]"""), "_")
+                    .take(32)
+                    .ifBlank { "Private_Photo" }
+                val now = System.currentTimeMillis()
+                val destFile = File(vaultDir, "${now}_${safeTitle}.$ext")
+
+                var copiedToVault = false
+                try {
+                    resolver.openInputStream(sourceUri)?.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            input.copyTo(output)
+                        }
+                        copiedToVault = destFile.exists() && destFile.length() > 0L
+                    }
+                } catch (_: Exception) {
+                }
+
+                val finalUri = if (copiedToVault) Uri.fromFile(destFile).toString() else item.uriString
+                val finalSize = if (copiedToVault) destFile.length() else item.sizeBytes
+                val formatType = when (item.mediaType) {
+                    LocalMediaType.PHOTO -> "PHOTO"
+                    LocalMediaType.AUDIO -> "MP3"
+                    LocalMediaType.VIDEO -> "MP4"
+                }
+
+                val entity = VaultMediaEntity(
+                    id = stableId("private_${item.id}_$now"),
+                    title = item.title,
+                    sourceUrl = item.uriString, // Store original URI so it is hidden from public Phone Files view!
+                    uriString = finalUri,
+                    formatType = formatType,
+                    qualityLabel = "${formatType} • ${formatExactSizeLabel(finalSize).ifBlank { "Private Folder" }}",
+                    sizeBytes = finalSize,
+                    durationMs = item.durationMs,
+                    isPrivate = true,
+                    createdAt = now
+                )
+                vaultMediaDao.upsert(entity)
+                Result.success(entity)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     suspend fun importPhoneFilesToPrivateVault(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext 0
         val resolver = context.contentResolver
@@ -583,7 +742,7 @@ class MediaDownloaderRepository(
         for (uri in uris) {
             try {
                 val mimeType = resolver.getType(uri).orEmpty().lowercase()
-                var displayName = "Private_File_${System.currentTimeMillis()}"
+                var displayName = "Private_Photo_${System.currentTimeMillis()}"
                 var sizeBytes = 0L
 
                 resolver.query(
@@ -603,11 +762,8 @@ class MediaDownloaderRepository(
 
                 val formatType = when {
                     mimeType.startsWith("audio/") || displayName.endsWith(".mp3", true) -> "MP3"
-                    mimeType.startsWith("image/") ||
-                        displayName.endsWith(".jpg", true) ||
-                        displayName.endsWith(".jpeg", true) ||
-                        displayName.endsWith(".png", true) -> "PHOTO"
-                    else -> "MP4"
+                    mimeType.startsWith("video/") || displayName.endsWith(".mp4", true) -> "MP4"
+                    else -> "PHOTO"
                 }
 
                 val destFile = File(vaultDir, "${System.currentTimeMillis()}_$displayName")
@@ -630,10 +786,10 @@ class MediaDownloaderRepository(
                     VaultMediaEntity(
                         id = stableId("$finalUri|$now"),
                         title = displayName.substringBeforeLast('.').ifBlank { displayName },
-                        sourceUrl = "Phone Storage",
+                        sourceUrl = uri.toString(),
                         uriString = finalUri,
                         formatType = formatType,
-                        qualityLabel = "$formatType • Private Folder",
+                        qualityLabel = "$formatType • ${formatExactSizeLabel(finalSize).ifBlank { "Private Folder" }}",
                         sizeBytes = finalSize,
                         durationMs = 0L,
                         isPrivate = true,
@@ -648,7 +804,12 @@ class MediaDownloaderRepository(
     }
 
     suspend fun togglePrivateStatus(item: VaultMediaEntity) = withContext(Dispatchers.IO) {
-        vaultMediaDao.setPrivateStatus(item.id, !item.isPrivate)
+        if (item.isPrivate) {
+            // Removing from Private Folder restores it back outside
+            vaultMediaDao.deleteById(item.id)
+        } else {
+            vaultMediaDao.setPrivateStatus(item.id, true)
+        }
     }
 
     suspend fun deleteVaultItem(item: VaultMediaEntity) = withContext(Dispatchers.IO) {

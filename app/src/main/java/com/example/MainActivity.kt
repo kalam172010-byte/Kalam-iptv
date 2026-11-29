@@ -248,6 +248,7 @@ fun KalamIptvApp(
     val lastSavedGalleryItem by downloaderViewModel.lastSavedGalleryItem.collectAsStateWithLifecycle()
     val publicDownloads by downloaderViewModel.publicDownloads.collectAsStateWithLifecycle()
     val privateVaultItems by downloaderViewModel.privateVaultItems.collectAsStateWithLifecycle()
+    val privateHiddenUris by downloaderViewModel.privateHiddenUris.collectAsStateWithLifecycle()
     val allVaultPlayableItems by downloaderViewModel.allVaultPlayableItems.collectAsStateWithLifecycle()
     val isPrivatePasswordSet by downloaderViewModel.isPrivatePasswordSet.collectAsStateWithLifecycle()
     val isPrivateVaultUnlocked by downloaderViewModel.isPrivateVaultUnlocked.collectAsStateWithLifecycle()
@@ -255,8 +256,14 @@ fun KalamIptvApp(
     val vaultError by downloaderViewModel.vaultError.collectAsStateWithLifecycle()
     val downloaderStatusMessage by downloaderViewModel.statusMessage.collectAsStateWithLifecycle()
 
-    val combinedPlayableMedia = remember(allLocalMedia, allVaultPlayableItems) {
-        (allVaultPlayableItems + allLocalMedia).distinctBy { it.id }
+    val visibleAllLocalMedia = remember(allLocalMedia, privateHiddenUris) {
+        allLocalMedia.filterNot { it.uriString in privateHiddenUris }
+    }
+    val visibleFilteredLocalMedia = remember(filteredLocalMedia, privateHiddenUris) {
+        filteredLocalMedia.filterNot { it.uriString in privateHiddenUris }
+    }
+    val combinedPlayableMedia = remember(visibleAllLocalMedia, allVaultPlayableItems) {
+        (allVaultPlayableItems + visibleAllLocalMedia).distinctBy { it.id }
     }
 
     val startupPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -469,7 +476,7 @@ fun KalamIptvApp(
                             HomeScreen(
                                 playlistState = playlistState,
                                 totalChannelsCount = allChannels.size,
-                                localMediaCount = allLocalMedia.size,
+                                localMediaCount = visibleAllLocalMedia.size,
                                 featuredChannels = featuredChannels,
                                 recentlyWatched = recentlyWatched,
                                 categoryCounts = categoryCounts,
@@ -540,18 +547,14 @@ fun KalamIptvApp(
                                 onPlayMediaItem = { item ->
                                     openLocalMediaPlayer(item.id)
                                 },
-                                onMoveToPrivateFolder = downloaderViewModel::togglePrivateStatus,
-                                onDeleteItem = downloaderViewModel::deleteItem,
-                                onOpenPrivateFolderInSettings = {
-                                    navigateTopLevel(Routes.SETTINGS)
-                                }
+                                onDeleteItem = downloaderViewModel::deleteItem
                             )
                         }
 
                         composable(Routes.LOCAL_MEDIA) {
                             LocalMediaScreen(
-                                mediaItems = filteredLocalMedia,
-                                totalCount = allLocalMedia.size,
+                                mediaItems = visibleFilteredLocalMedia,
+                                totalCount = visibleAllLocalMedia.size,
                                 hasPermission = hasLocalPermission,
                                 isScanning = isScanningLocalMedia,
                                 searchQuery = localSearchQuery,
@@ -562,7 +565,8 @@ fun KalamIptvApp(
                                 onRefreshScan = {
                                     localMediaViewModel.refreshDeviceMedia(showFeedback = true)
                                 },
-                                onMediaClick = { item -> openLocalMediaPlayer(item.id) }
+                                onMediaClick = { item -> openLocalMediaPlayer(item.id) },
+                                onMoveToPrivateFolder = downloaderViewModel::moveLocalMediaToPrivateFolder
                             )
                         }
 
@@ -629,7 +633,7 @@ fun KalamIptvApp(
                                 onPlayPrivateItem = { item ->
                                     openLocalMediaPlayer(item.id)
                                 },
-                                onToggleItemPrivate = downloaderViewModel::togglePrivateStatus,
+                                onToggleItemPrivate = downloaderViewModel::restoreFromPrivateFolder,
                                 onDeletePrivateItem = downloaderViewModel::deleteItem
                             )
                         }
@@ -669,7 +673,8 @@ fun KalamIptvApp(
                                 initialMediaId = mediaId,
                                 allMediaItems = combinedPlayableMedia,
                                 onRecordPlayed = localMediaViewModel::recordPlayed,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onMoveToPrivateFolder = downloaderViewModel::moveLocalMediaToPrivateFolder
                             )
                         }
                     }

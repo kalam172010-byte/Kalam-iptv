@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,6 +91,7 @@ fun LocalMediaScreen(
     onPermissionResult: () -> Unit,
     onRefreshScan: () -> Unit,
     onMediaClick: (LocalMediaItem) -> Unit,
+    onMoveToPrivateFolder: ((LocalMediaItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val kalam = LocalKalamColors.current
@@ -468,7 +470,10 @@ fun LocalMediaScreen(
                 items(mediaItems, key = { "lm_${it.id}" }) { item ->
                     LocalMediaRowCard(
                         item = item,
-                        onClick = { onMediaClick(item) }
+                        onClick = { onMediaClick(item) },
+                        onMoveToPrivateFolder = onMoveToPrivateFolder?.let { callback ->
+                            { callback(item) }
+                        }
                     )
                 }
             }
@@ -481,6 +486,7 @@ fun LocalMediaRowCard(
     item: LocalMediaItem,
     onClick: () -> Unit,
     isPlaying: Boolean = false,
+    onMoveToPrivateFolder: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val kalam = LocalKalamColors.current
@@ -586,11 +592,42 @@ fun LocalMediaRowCard(
                 }
             }
 
+            if (onMoveToPrivateFolder != null) {
+                Surface(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onMoveToPrivateFolder)
+                        .testTag("move_to_folder_${item.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = kalam.neonPurple.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, kalam.neonPurple.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Move to Folder",
+                            tint = kalam.neonPurple,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Move to Folder",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
             Icon(
                 imageVector = if (isPhoto) Icons.Filled.Visibility else Icons.Filled.PlayArrow,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.padding(end = 6.dp)
+                modifier = Modifier.padding(end = 4.dp)
             )
         }
     }

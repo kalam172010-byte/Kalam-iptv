@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -87,9 +86,7 @@ fun DownloaderScreen(
     onSelectQuality: (DownloadQualityOption) -> Unit,
     onStartDownload: () -> Unit,
     onPlayMediaItem: (VaultMediaEntity) -> Unit,
-    onMoveToPrivateFolder: (VaultMediaEntity) -> Unit,
     onDeleteItem: (VaultMediaEntity) -> Unit,
-    onOpenPrivateFolderInSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val kalam = LocalKalamColors.current
@@ -108,49 +105,24 @@ fun DownloaderScreen(
             .statusBarsPadding()
             .testTag("downloader_screen")
     ) {
-        // Screen Header with Shortcut to Private Folder in Settings
-        Row(
+        // Screen Header (Pure Reels & Video Gallery Downloader — no Private Folder reference here)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.downloader_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Share from Instagram Reels -> Saves directly to Phone Gallery",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = kalam.neonCyan,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            OutlinedButton(
-                onClick = onOpenPrivateFolderInSettings,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, kalam.neonPurple.copy(alpha = 0.7f)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.testTag("open_private_folder_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = kalam.neonPurple,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Private Folder",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            Text(
+                text = stringResource(R.string.downloader_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "Share from Instagram Reels or paste link -> Saves directly to Phone Gallery",
+                style = MaterialTheme.typography.bodySmall,
+                color = kalam.neonCyan,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         LazyColumn(
@@ -222,7 +194,7 @@ fun DownloaderScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Tap Share in Instagram Reels & choose Kalam IPTV — or paste any Reel/video link below to save straight to your Phone Gallery.",
+                                text = "Tap Share in Instagram Reels & choose Kalam IPTV — or paste any Reel/video link below to check exact MB per resolution and save to your Phone Gallery.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = kalam.subtleText
                             )
@@ -403,7 +375,7 @@ fun DownloaderScreen(
                                         color = Color.White
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Fetching...")
+                                    Text("Checking MB...")
                                 } else {
                                     Icon(
                                         imageVector = Icons.Filled.HighQuality,
@@ -419,7 +391,7 @@ fun DownloaderScreen(
                             }
                         }
 
-                        // Analyzed Link Preview Banner
+                        // Analyzed Link Preview Banner with Exact Video MB
                         AnimatedVisibility(visible = analyzedMedia != null) {
                             val media = analyzedMedia ?: return@AnimatedVisibility
                             Surface(
@@ -475,7 +447,7 @@ fun DownloaderScreen(
                 }
             }
 
-            // 3. Format Selector (MP4 Video vs MP3 Audio) + YouTube-Style HD Resolution Picker
+            // 3. Format Selector (MP4 Video vs MP3 Audio) + YouTube-Style HD Resolution Picker (Only shows exact MB after link analysis!)
             item(key = "format_and_quality_picker") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -520,13 +492,26 @@ fun DownloaderScreen(
                             )
                         }
 
-                        Text(
-                            text = stringResource(R.string.downloader_select_quality),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = kalam.subtleText
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.downloader_select_quality),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = kalam.subtleText
+                            )
+                            if (analyzedMedia == null) {
+                                Text(
+                                    text = "Paste link & tap Load Qualities for exact MB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = kalam.neonCyan
+                                )
+                            }
+                        }
 
-                        // Quality Option Rows (YouTube-style resolution selector)
+                        // Quality Option Rows (No default MB shown before analysis; exact MB shown once analyzed)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             activeQualities.forEach { option ->
                                 val isSelected = selectedQuality.id == option.id
@@ -546,7 +531,13 @@ fun DownloaderScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Saving ${selectedQuality.formatType} (${selectedQuality.resolutionLabel}) to Phone Gallery...",
+                                        text = buildString {
+                                            append("Saving ${selectedQuality.formatType} (${selectedQuality.resolutionLabel}")
+                                            if (selectedQuality.estimatedSizeLabel.isNotBlank()) {
+                                                append(" • ${selectedQuality.estimatedSizeLabel}")
+                                            }
+                                            append(") to Phone Gallery...")
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = kalam.neonCyan
                                     )
@@ -588,8 +579,13 @@ fun DownloaderScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val sizeSuffix = if (selectedQuality.estimatedSizeLabel.isNotBlank()) {
+                                " • ${selectedQuality.estimatedSizeLabel}"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "Download ${selectedQuality.formatType} (${selectedQuality.resolutionLabel}) to Gallery",
+                                text = "Download ${selectedQuality.formatType} (${selectedQuality.resolutionLabel}$sizeSuffix) to Gallery",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -643,10 +639,9 @@ fun DownloaderScreen(
                 }
             } else {
                 items(publicDownloads, key = { it.id }) { item ->
-                    DownloadedVaultMediaCard(
+                    DownloadedGalleryMediaCard(
                         item = item,
                         onPlay = { onPlayMediaItem(item) },
-                        onMoveToPrivate = { onMoveToPrivateFolder(item) },
                         onDelete = { onDeleteItem(item) }
                     )
                 }
@@ -783,20 +778,29 @@ private fun QualityOptionRow(
                 )
             }
 
-            Text(
-                text = option.estimatedSizeLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (selected) accent else kalam.subtleText
-            )
+            // Only show exact MB when analyzed (never show a default MB before analysis!)
+            if (option.estimatedSizeLabel.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = if (selected) 0.22f else 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = option.estimatedSizeLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = accent
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun DownloadedVaultMediaCard(
+private fun DownloadedGalleryMediaCard(
     item: VaultMediaEntity,
     onPlay: () -> Unit,
-    onMoveToPrivate: () -> Unit,
     onDelete: () -> Unit
 ) {
     val kalam = LocalKalamColors.current
@@ -871,17 +875,6 @@ private fun DownloadedVaultMediaCard(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "Play",
                     tint = accent
-                )
-            }
-
-            IconButton(
-                onClick = onMoveToPrivate,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = "Move to Private Folder in Settings",
-                    tint = kalam.subtleText
                 )
             }
 

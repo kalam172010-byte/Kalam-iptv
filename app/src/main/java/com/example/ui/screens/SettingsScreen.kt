@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.VaultMediaEntity
 import com.example.data.repository.IptvRepository
@@ -614,8 +616,38 @@ private fun SettingsPrivateFolderContent(
     onDeleteItem: (VaultMediaEntity) -> Unit
 ) {
     val kalam = LocalKalamColors.current
+    var isPrivateSectionOpened by rememberSaveable { mutableStateOf(false) }
 
     when {
+        !isPrivateSectionOpened && !isPrivateVaultUnlocked -> {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Keep your private photos & media hidden with a password. Tap below to enter your password and view your Private Folder.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kalam.subtleText
+                )
+                Button(
+                    onClick = { isPrivateSectionOpened = true },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kalam.neonPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_open_private_folder_button")
+                ) {
+                    Icon(imageVector = Icons.Filled.Lock, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Open Private Folder",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+
         !isPrivatePasswordSet -> {
             var pass by rememberSaveable { mutableStateOf("") }
             var confirmPass by rememberSaveable { mutableStateOf("") }
@@ -780,7 +812,7 @@ private fun SettingsPrivateFolderContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${privateVaultItems.size} Private File(s) • Unlocked",
+                        text = "${privateVaultItems.size} Private Photo(s)/File(s) • Unlocked",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = kalam.neonCyan
                     )
@@ -799,7 +831,12 @@ private fun SettingsPrivateFolderContent(
                                 color = kalam.neonCyan
                             )
                         }
-                        TextButton(onClick = onLockVault) {
+                        TextButton(
+                            onClick = {
+                                isPrivateSectionOpened = false
+                                onLockVault()
+                            }
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = null,
@@ -831,14 +868,14 @@ private fun SettingsPrivateFolderContent(
                     Icon(imageVector = Icons.Filled.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.private_vault_add_files),
+                        text = "Upload Photos / Move Files to Private Folder",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
 
                 if (privateVaultItems.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.private_vault_empty_subtitle),
+                        text = "No private photos yet. Upload photos using the button above, or tap 'Move to Folder' while viewing any photo in Phone Files.",
                         style = MaterialTheme.typography.bodySmall,
                         color = kalam.subtleText
                     )
@@ -893,21 +930,27 @@ private fun SettingsPrivateVaultItemRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(accent.copy(alpha = 0.18f)),
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.18f))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = when {
-                        isMp3 -> Icons.Filled.AudioFile
-                        isPhoto -> Icons.Filled.Image
-                        else -> Icons.Filled.VideoFile
-                    },
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
+                if (isPhoto) {
+                    AsyncImage(
+                        model = Uri.parse(item.uriString),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isMp3) Icons.Filled.AudioFile else Icons.Filled.VideoFile,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -931,8 +974,8 @@ private fun SettingsPrivateVaultItemRow(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Play",
+                    imageVector = if (isPhoto) Icons.Filled.Visibility else Icons.Filled.PlayArrow,
+                    contentDescription = "Open",
                     tint = kalam.neonCyan
                 )
             }
