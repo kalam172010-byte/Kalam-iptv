@@ -1,18 +1,19 @@
-name: Android CI & APK Build
+name: Build KALAM IPTV APK
 
 on:
   push:
     branches: [ "main", "master" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build:
-    name: Build KALAM IPTV APK
+  build-apk:
+    name: Build Debug & Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -25,12 +26,20 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Set up Gradle
+      - name: Setup Android SDK (API 36.1 & Build Tools 36.0.0)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "tools platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
+
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: wrapper
+          gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore
+      - name: Prepare Signing Keystores (Debug & Release)
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -47,16 +56,43 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storepass kalamiptv123 \
+              -alias upload \
+              -keypass kalamiptv123 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KALAM IPTV,O=KALAM,C=IN"
+          fi
 
-      - name: Run unit tests
+      - name: Run Unit Tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build Debug & Release APKs
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'kalamiptv123' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'kalamiptv123' }}
+        run: |
+          gradle :app:assembleDebug :app:assembleRelease --no-daemon
+          mkdir -p dist
+          find . -path "*/outputs/apk/debug/*.apk" -exec cp {} dist/Kalam-IPTV-debug.apk \;
+          find . -path "*/outputs/apk/release/*.apk" -exec cp {} dist/Kalam-IPTV-release.apk \;
+          ls -lh dist/
 
-      - name: Upload KALAM IPTV APK Artifact
+      - name: Upload KALAM IPTV Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Kalam-IPTV-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: Kalam-IPTV-Debug-APK
+          path: dist/Kalam-IPTV-debug.apk
           if-no-files-found: error
+
+      - name: Upload KALAM IPTV Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kalam-IPTV-Release-APK
+          path: dist/Kalam-IPTV-release.apk
+          if-no-files-found: warn
