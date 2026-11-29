@@ -2,7 +2,8 @@ package com.example.data.model
 
 enum class LocalMediaType(val key: String, val badgeLabel: String) {
     VIDEO("video", "MP4"),
-    AUDIO("audio", "MP3");
+    AUDIO("audio", "MP3"),
+    PHOTO("photo", "PHOTO");
 
     companion object {
         fun fromKey(key: String?): LocalMediaType =

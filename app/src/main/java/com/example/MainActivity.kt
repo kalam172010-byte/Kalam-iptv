@@ -188,8 +188,18 @@ fun KalamIptvApp(
     val filteredLocalMedia by localMediaViewModel.filteredLocalMedia.collectAsStateWithLifecycle()
     val localSearchQuery by localMediaViewModel.searchQuery.collectAsStateWithLifecycle()
     val localSelectedType by localMediaViewModel.selectedType.collectAsStateWithLifecycle()
-    val isImportingLocalMedia by localMediaViewModel.isImporting.collectAsStateWithLifecycle()
+    val hasLocalPermission by localMediaViewModel.hasPermission.collectAsStateWithLifecycle()
+    val isScanningLocalMedia by localMediaViewModel.isScanning.collectAsStateWithLifecycle()
     val localStatusMessage by localMediaViewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val startupPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        localMediaViewModel.onPermissionResult()
+    }
+    val promptedOnLaunch = androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
 
     LaunchedEffect(snackbarMessage) {
         val message = snackbarMessage ?: return@LaunchedEffect
@@ -205,6 +215,15 @@ fun KalamIptvApp(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // Prompt for File/Media access as soon as the app opens onto Home so all phone files load automatically
+    LaunchedEffect(currentRoute, hasLocalPermission) {
+        if (currentRoute == Routes.HOME && !hasLocalPermission && !promptedOnLaunch.value) {
+            promptedOnLaunch.value = true
+            startupPermissionLauncher.launch(LocalMediaRepository.requiredPermissions())
+        }
+    }
+
     val showChrome = currentRoute != null &&
         currentRoute != Routes.SPLASH &&
         !currentRoute.startsWith(Routes.PLAYER_BASE) &&
@@ -387,21 +406,18 @@ fun KalamIptvApp(
                         composable(Routes.LOCAL_MEDIA) {
                             LocalMediaScreen(
                                 mediaItems = filteredLocalMedia,
+                                totalCount = allLocalMedia.size,
+                                hasPermission = hasLocalPermission,
+                                isScanning = isScanningLocalMedia,
                                 searchQuery = localSearchQuery,
                                 selectedType = localSelectedType,
-                                isImporting = isImportingLocalMedia,
                                 onSearchQueryChange = localMediaViewModel::updateSearchQuery,
                                 onSelectType = localMediaViewModel::selectMediaType,
-                                onImportUris = { uris ->
-                                    localMediaViewModel.importMediaUris(
-                                        uris = uris,
-                                        onFirstItemReady = { mediaId ->
-                                            openLocalMediaPlayer(mediaId)
-                                        }
-                                    )
+                                onPermissionResult = localMediaViewModel::onPermissionResult,
+                                onRefreshScan = {
+                                    localMediaViewModel.refreshDeviceMedia(showFeedback = true)
                                 },
-                                onMediaClick = { item -> openLocalMediaPlayer(item.id) },
-                                onRemoveItem = localMediaViewModel::removeItem
+                                onMediaClick = { item -> openLocalMediaPlayer(item.id) }
                             )
                         }
 

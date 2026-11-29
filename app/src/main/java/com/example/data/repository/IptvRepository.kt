@@ -26,6 +26,12 @@ class IptvRepository(
     companion object {
         const val TAMIL_M3U_URL = AppPreferences.DEFAULT_TAMIL_M3U_URL
 
+        private val TAMIL_M3U_MIRRORS = listOf(
+            "https://iptv-org.github.io/iptv/languages/tam.m3u",
+            "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/languages/tam.m3u",
+            "https://fastly.jsdelivr.net/gh/iptv-org/iptv@gh-pages/languages/tam.m3u"
+        )
+
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
@@ -71,6 +77,7 @@ class IptvRepository(
     val customStreamTitle: Flow<String> = preferences.customStreamTitle
 
     suspend fun hasCachedChannels(): Boolean = withContext(Dispatchers.IO) {
+        channelDao.deleteInvalidPlaylistChannels()
         channelDao.countChannels() > 0
     }
 
@@ -98,6 +105,7 @@ class IptvRepository(
     }
 
     suspend fun refreshPlaylist(): Result<Int> = withContext(Dispatchers.IO) {
+        channelDao.deleteInvalidPlaylistChannels()
         val activeUrl = preferences.getActiveStreamingUrl()
         val savedTitle = preferences.getCustomStreamTitle()
         fetchAndSaveFromUrl(targetUrl = activeUrl, customTitle = savedTitle)
@@ -107,33 +115,42 @@ class IptvRepository(
         targetUrl: String,
         customTitle: String
     ): Result<Int> {
-        return try {
-            val parsedChannels = loadChannelsFromUrl(targetUrl, customTitle)
-            if (parsedChannels.isEmpty()) {
-                return Result.failure(
-                    IOException("No playable channels found at the provided link")
-                )
-            }
-
-            val entities = parsedChannels.map { item ->
-                ChannelEntity(
-                    id = item.id,
-                    name = item.name,
-                    streamUrl = item.streamUrl,
-                    logoUrl = item.logoUrl,
-                    rawGroup = item.rawGroup,
-                    categoryKey = item.category.key,
-                    userAgent = item.userAgent,
-                    referrer = item.referrer
-                )
-            }
-
-            channelDao.replacePlaylist(entities)
-            preferences.setLastSyncedAt(System.currentTimeMillis())
-            Result.success(entities.size)
-        } catch (e: Exception) {
-            Result.failure(e)
+        val candidateUrls = if (targetUrl.equals(TAMIL_M3U_URL, ignoreCase = true)) {
+            TAMIL_M3U_MIRRORS
+        } else {
+            listOf(targetUrl)
         }
+
+        var lastError: Exception? = null
+        for (url in candidateUrls) {
+            try {
+                val parsedChannels = loadChannelsFromUrl(url, customTitle)
+                if (parsedChannels.isNotEmpty()) {
+                    val entities = parsedChannels.map { item ->
+                        ChannelEntity(
+                            id = item.id,
+                            name = item.name,
+                            streamUrl = item.streamUrl,
+                            logoUrl = item.logoUrl,
+                            rawGroup = item.rawGroup,
+                            categoryKey = item.category.key,
+                            userAgent = item.userAgent,
+                            referrer = item.referrer
+                        )
+                    }
+
+                    channelDao.replacePlaylist(entities)
+                    preferences.setLastSyncedAt(System.currentTimeMillis())
+                    return Result.success(entities.size)
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+
+        return Result.failure(
+            lastError ?: IOException("No playable channels found at the provided link")
+        )
     }
 
     private fun loadChannelsFromUrl(

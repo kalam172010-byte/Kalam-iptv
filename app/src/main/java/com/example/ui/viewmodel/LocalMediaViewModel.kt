@@ -1,6 +1,5 @@
 package com.example.ui.viewmodel
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -25,8 +24,11 @@ class LocalMediaViewModel(
     private val _selectedType = MutableStateFlow<LocalMediaType?>(null)
     val selectedType: StateFlow<LocalMediaType?> = _selectedType.asStateFlow()
 
-    private val _isImporting = MutableStateFlow(false)
-    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
+    private val _hasPermission = MutableStateFlow(repository.hasPermission())
+    val hasPermission: StateFlow<Boolean> = _hasPermission.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -57,6 +59,41 @@ class LocalMediaViewModel(
         initialValue = emptyList()
     )
 
+    init {
+        checkAndScanIfPermitted()
+    }
+
+    fun checkAndScanIfPermitted() {
+        val permitted = repository.hasPermission()
+        _hasPermission.value = permitted
+        if (permitted) {
+            refreshDeviceMedia(showFeedback = false)
+        }
+    }
+
+    fun onPermissionResult() {
+        val permitted = repository.hasPermission()
+        _hasPermission.value = permitted
+        if (permitted) {
+            refreshDeviceMedia(showFeedback = false)
+        }
+    }
+
+    fun refreshDeviceMedia(showFeedback: Boolean = false) {
+        val permitted = repository.hasPermission()
+        _hasPermission.value = permitted
+        if (!permitted || _isScanning.value) return
+
+        viewModelScope.launch {
+            _isScanning.value = true
+            val found = repository.scanDeviceMedia()
+            _isScanning.value = false
+            if (showFeedback) {
+                _statusMessage.value = "Found ${found.size} files on your phone"
+            }
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -65,38 +102,9 @@ class LocalMediaViewModel(
         _selectedType.value = type
     }
 
-    fun importMediaUris(
-        uris: List<Uri>,
-        onFirstItemReady: ((String) -> Unit)? = null
-    ) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _isImporting.value = true
-            val importedIds = repository.importUris(uris)
-            _isImporting.value = false
-            if (importedIds.isNotEmpty()) {
-                _statusMessage.value = if (importedIds.size == 1) {
-                    "Added 1 phone media file"
-                } else {
-                    "Added ${importedIds.size} phone media files"
-                }
-                if (importedIds.size == 1) {
-                    onFirstItemReady?.invoke(importedIds.first())
-                }
-            }
-        }
-    }
-
     fun recordPlayed(id: String) {
         viewModelScope.launch {
             repository.recordPlayed(id)
-        }
-    }
-
-    fun removeItem(id: String) {
-        viewModelScope.launch {
-            repository.removeItem(id)
-            _statusMessage.value = "Removed from phone media list"
         }
     }
 

@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,6 +26,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +65,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +91,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -109,6 +116,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.LocalMediaItem
 import com.example.data.model.LocalMediaType
@@ -130,15 +138,25 @@ fun LocalMediaPlayerScreen(
     val kalam = LocalKalamColors.current
 
     var currentMediaId by remember(initialMediaId) { mutableStateOf(initialMediaId) }
-    val currentIndex = remember(allMediaItems, currentMediaId) {
-        allMediaItems.indexOfFirst { it.id == currentMediaId }.coerceAtLeast(0)
+    val currentItem = remember(allMediaItems, currentMediaId) {
+        allMediaItems.firstOrNull { it.id == currentMediaId } ?: allMediaItems.firstOrNull()
     }
-    val currentItem = allMediaItems.getOrNull(currentIndex)
     val isAudio = currentItem?.mediaType == LocalMediaType.AUDIO
+    val isPhoto = currentItem?.mediaType == LocalMediaType.PHOTO
+
+    // Keep Next/Prev navigation within the same media type (or all items if only one exists)
+    val sameTypeQueue = remember(allMediaItems, currentItem?.mediaType) {
+        val type = currentItem?.mediaType
+        val filtered = if (type != null) allMediaItems.filter { it.mediaType == type } else allMediaItems
+        filtered.ifEmpty { allMediaItems }
+    }
+    val currentIndexInType = remember(sameTypeQueue, currentItem?.id) {
+        sameTypeQueue.indexOfFirst { it.id == currentItem?.id }.coerceAtLeast(0)
+    }
 
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var isFullscreenForced by remember { mutableStateOf(false) }
-    val isFullScreenVideo = !isAudio && (isLandscape || isFullscreenForced)
+    val isFullScreenVideo = !isAudio && !isPhoto && (isLandscape || isFullscreenForced)
 
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -171,9 +189,9 @@ fun LocalMediaPlayerScreen(
     }
 
     fun switchRelative(delta: Int) {
-        if (allMediaItems.size <= 1) return
-        val next = (currentIndex + delta + allMediaItems.size) % allMediaItems.size
-        currentMediaId = allMediaItems[next].id
+        if (sameTypeQueue.size <= 1) return
+        val next = (currentIndexInType + delta + sameTypeQueue.size) % sameTypeQueue.size
+        currentMediaId = sameTypeQueue[next].id
         controlsVisible = true
     }
 
@@ -187,14 +205,14 @@ fun LocalMediaPlayerScreen(
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
-                } else if (playbackState == Player.STATE_ENDED && !repeatOne && allMediaItems.size > 1) {
+                } else if (playbackState == Player.STATE_ENDED && !repeatOne && sameTypeQueue.size > 1) {
                     switchRelative(1)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 isPlaying = false
-                playbackError = "Could not play this file. Please re-pick it from your phone."
+                playbackError = "Unable to play this file (${error.errorCodeName})."
             }
         }
         exoPlayer.addListener(listener)
@@ -204,7 +222,7 @@ fun LocalMediaPlayerScreen(
         }
     }
 
-    LaunchedEffect(currentItem?.uriString) {
+    LaunchedEffect(currentItem?.uriString, currentItem?.mediaType) {
         val item = currentItem ?: return@LaunchedEffect
         playbackError = null
         currentPositionMs = 0L
@@ -213,11 +231,14 @@ fun LocalMediaPlayerScreen(
 
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(item.uriString)))
-        exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        exoPlayer.volume = if (isMuted) 0f else volume
-        exoPlayer.playWhenReady = true
-        exoPlayer.prepare()
+
+        if (item.mediaType != LocalMediaType.PHOTO) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(item.uriString)))
+            exoPlayer.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            exoPlayer.volume = if (isMuted) 0f else volume
+            exoPlayer.playWhenReady = true
+            exoPlayer.prepare()
+        }
     }
 
     LaunchedEffect(repeatOne) {
@@ -233,8 +254,9 @@ fun LocalMediaPlayerScreen(
         }
     }
 
-    // Smooth playback position ticker
-    LaunchedEffect(exoPlayer, currentItem?.id) {
+    // Smooth playback position ticker for audio & video
+    LaunchedEffect(exoPlayer, currentItem?.id, isPhoto) {
+        if (isPhoto) return@LaunchedEffect
         while (true) {
             if (!isSeeking) {
                 currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -248,24 +270,24 @@ fun LocalMediaPlayerScreen(
     }
 
     // Auto-hide video HUD controls
-    LaunchedEffect(controlsVisible, isPlaying, isAudio) {
-        if (!isAudio && controlsVisible && isPlaying && playbackError == null) {
+    LaunchedEffect(controlsVisible, isPlaying, isAudio, isPhoto) {
+        if (!isAudio && !isPhoto && controlsVisible && isPlaying && playbackError == null) {
             delay(4000)
             controlsVisible = false
         }
     }
 
-    // Lifecycle pause/resume for video (keep audio controllable smoothly)
-    DisposableEffect(lifecycleOwner, exoPlayer) {
+    // Lifecycle pause/resume for video
+    DisposableEffect(lifecycleOwner, exoPlayer, isAudio, isPhoto) {
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     wasPlaying = exoPlayer.playWhenReady
-                    if (!isAudio) exoPlayer.pause()
+                    if (!isAudio && !isPhoto) exoPlayer.pause()
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (wasPlaying && !isAudio && playbackError == null) {
+                    if (wasPlaying && !isAudio && !isPhoto && playbackError == null) {
                         exoPlayer.play()
                     }
                 }
@@ -278,7 +300,7 @@ fun LocalMediaPlayerScreen(
 
     DisposableEffect(activity, isFullScreenVideo) {
         val window = activity?.window
-        if (!isAudio) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!isAudio && !isPhoto) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             if (isFullScreenVideo) {
@@ -348,6 +370,19 @@ fun LocalMediaPlayerScreen(
         return
     }
 
+    if (isPhoto) {
+        PhotoViewerStage(
+            item = currentItem,
+            hasMultiplePhotos = sameTypeQueue.size > 1,
+            currentPhotoIndex = currentIndexInType + 1,
+            totalPhotosCount = sameTypeQueue.size,
+            onPrevPhoto = { switchRelative(-1) },
+            onNextPhoto = { switchRelative(1) },
+            onBack = { handleBack() }
+        )
+        return
+    }
+
     val safeDuration = durationMs.coerceAtLeast(1L)
     val sliderFraction = (currentPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
@@ -372,7 +407,7 @@ fun LocalMediaPlayerScreen(
                 repeatOne = repeatOne,
                 volume = volume,
                 isMuted = isMuted,
-                hasMultiple = allMediaItems.size > 1,
+                hasMultiple = sameTypeQueue.size > 1,
                 onBack = { handleBack() },
                 onSeekStart = { isSeeking = true },
                 onSeekChange = { frac ->
@@ -663,8 +698,8 @@ fun LocalMediaPlayerScreen(
 
         // Companion Queue List below (for Portrait MP4 and for MP3 Audio)
         if (!isFullScreenVideo) {
-            val queueItems = remember(allMediaItems, currentItem.id) {
-                allMediaItems.filter { it.id != currentItem.id }
+            val queueItems = remember(sameTypeQueue, currentItem.id) {
+                sameTypeQueue.filter { it.id != currentItem.id }
             }
             Column(
                 modifier = Modifier
@@ -693,7 +728,7 @@ fun LocalMediaPlayerScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${currentItem.mediaType.badgeLabel} • ${formatMediaDuration(durationMs)}",
+                                    text = "${currentItem.mediaType.badgeLabel} • ${currentItem.subtitle} • ${formatMediaDuration(durationMs)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = kalam.neonCyan
                                 )
@@ -748,6 +783,205 @@ fun LocalMediaPlayerScreen(
                                     currentMediaId = nextItem.id
                                     controlsVisible = true
                                 }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoViewerStage(
+    item: LocalMediaItem,
+    hasMultiplePhotos: Boolean,
+    currentPhotoIndex: Int,
+    totalPhotosCount: Int,
+    onPrevPhoto: () -> Unit,
+    onNextPhoto: () -> Unit,
+    onBack: () -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    var scale by remember(item.id) { mutableFloatStateOf(1f) }
+    var offset by remember(item.id) { mutableStateOf(Offset.Zero) }
+    var chromeVisible by remember { mutableStateOf(true) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(item.id) {
+                detectTapGestures(
+                    onTap = { chromeVisible = !chromeVisible },
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                        }
+                    }
+                )
+            }
+            .pointerInput(item.id) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                    scale = newScale
+                    offset = if (newScale > 1f) {
+                        Offset(
+                            x = offset.x + pan.x,
+                            y = offset.y + pan.y
+                        )
+                    } else {
+                        Offset.Zero
+                    }
+                }
+            }
+            .testTag("photo_viewer_stage")
+    ) {
+        AsyncImage(
+            model = Uri.parse(item.uriString),
+            contentDescription = item.title,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    scaleX = scale,
+                    scaleY = scale,
+                    translationX = offset.x,
+                    translationY = offset.y
+                )
+        )
+
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xDD080B14), Color.Transparent)
+                            )
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("local_player_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                            tint = Color.White
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append(item.subtitle)
+                                if (item.sizeBytes > 0L) {
+                                    append(" • ")
+                                    append(formatFileSize(item.sizeBytes))
+                                }
+                                if (totalPhotosCount > 1) {
+                                    append(" • $currentPhotoIndex / $totalPhotosCount")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = kalam.neonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (scale > 1.05f) {
+                        IconButton(
+                            onClick = {
+                                scale = 1f
+                                offset = Offset.Zero
+                            },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ZoomOutMap,
+                                contentDescription = "Reset zoom",
+                                tint = kalam.neonCyan
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Previous / Next Photo Controls
+                if (hasMultiplePhotos) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color(0xDD080B14))
+                                )
+                            )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onPrevPhoto,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(1.dp, kalam.neonCyan.copy(alpha = 0.5f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = "Previous photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "Double-tap or pinch to zoom",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+
+                        IconButton(
+                            onClick = onNextPhoto,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(1.dp, kalam.neonCyan.copy(alpha = 0.5f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = "Next photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -1022,14 +1256,18 @@ private fun Mp3AudioStage(
                 }
             }
 
-            // Compact Volume Bar
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Volume Bar
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onToggleMute,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = if (isMuted || volume == 0f) {
@@ -1038,7 +1276,8 @@ private fun Mp3AudioStage(
                             Icons.AutoMirrored.Filled.VolumeUp
                         },
                         contentDescription = stringResource(R.string.cd_mute),
-                        tint = if (isMuted) MaterialTheme.colorScheme.error else kalam.neonCyan
+                        tint = kalam.neonCyan,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Slider(

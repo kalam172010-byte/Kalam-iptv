@@ -90,22 +90,22 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version 1.0.0</string>
 
-    <!-- Local MP3 / MP4 Player -->
-    <string name="nav_local_media">MP3/MP4</string>
-    <string name="local_media_title">Phone Media Player</string>
-    <string name="local_media_subtitle">Play MP3 songs &amp; MP4 videos directly from your phone</string>
-    <string name="local_media_add_files">Add Files</string>
-    <string name="local_media_add_mp4">Add MP4 Video</string>
-    <string name="local_media_add_mp3">Add MP3 Audio</string>
-    <string name="local_media_filter_all">All</string>
-    <string name="local_media_filter_video">MP4 Video</string>
+    <!-- Local MP3 / MP4 / Photo Player -->
+    <string name="nav_local_media">Phone Files</string>
+    <string name="local_media_title">Phone Media &amp; Photos</string>
+    <string name="local_media_subtitle">All your phone MP3 songs, MP4 videos &amp; Photos ready to play</string>
+    <string name="local_media_filter_all">All Files</string>
+    <string name="local_media_filter_video">MP4 Videos</string>
     <string name="local_media_filter_audio">MP3 Audio</string>
-    <string name="local_media_search_placeholder">Search your MP3 / MP4 files…</string>
-    <string name="local_media_empty_title">Play Phone MP3 &amp; MP4 Files</string>
-    <string name="local_media_empty_hint">Tap below to pick MP4 videos or MP3 music files stored on your phone. No storage permission required.</string>
-    <string name="local_media_open_picker">Pick MP3 / MP4 from Phone</string>
-    <string name="local_media_queue">Up Next on Phone</string>
-    <string name="cd_remove_media">Remove from list</string>
+    <string name="local_media_filter_photo">Photos</string>
+    <string name="local_media_search_placeholder">Search phone MP3, MP4 or Photos…</string>
+    <string name="local_media_permission_title">Allow Phone File Access</string>
+    <string name="local_media_permission_hint">Grant media access once so all MP3 songs, MP4 videos, and Photos stored on your phone appear here automatically and play directly.</string>
+    <string name="local_media_grant_button">Allow File Access</string>
+    <string name="local_media_empty_title">No Media Files Found</string>
+    <string name="local_media_empty_hint">No MP3, MP4, or Photo files were found on your phone matching this filter.</string>
+    <string name="local_media_rescan">Scan Phone Files</string>
+    <string name="local_media_queue">More on Your Phone</string>
     <string name="cd_rewind_10">Rewind 10 seconds</string>
     <string name="cd_forward_10">Forward 10 seconds</string>
     <string name="cd_repeat_toggle">Toggle repeat mode</string>

@@ -638,7 +638,7 @@ private fun PhoneMediaQuickCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = if (mediaCount > 0) {
-                        "$mediaCount saved MP3/MP4 files ready to play"
+                        "$mediaCount phone files (MP3, MP4 & Photos) ready to open"
                     } else {
                         stringResource(R.string.local_media_subtitle)
                     },

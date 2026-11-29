@@ -66,6 +66,7 @@ jobs:
 
       - name: Build KALAM IPTV APK
         run: |
+          [ -f .env.example ] || echo "# Default secrets" > .env.example
           gradle :app:assembleDebug --no-daemon --max-workers=1
           mkdir -p dist
           find . -path "*/outputs/apk/debug/*.apk" -exec cp {} dist/Kalam-IPTV.apk \;

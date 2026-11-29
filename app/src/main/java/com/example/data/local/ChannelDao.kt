@@ -55,6 +55,9 @@ interface ChannelDao {
     @Query("UPDATE channel_user_state SET lastWatchedAt = 0")
     suspend fun clearAllWatchHistory()
 
+    @Query("DELETE FROM channels WHERE LOWER(streamUrl) LIKE '%.m3u' OR LOWER(name) = 'tam'")
+    suspend fun deleteInvalidPlaylistChannels()
+
     @Query("DELETE FROM channels")
     suspend fun clearChannels()
 
