@@ -45,6 +45,7 @@ import com.example.data.model.Channel
 import com.example.data.model.ChannelCategory
 import com.example.ui.components.ChannelGridCard
 import com.example.ui.components.ChannelRowCard
+import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.PlaylistErrorView
 import com.example.ui.components.PlaylistLoadingView
@@ -67,171 +68,174 @@ fun LiveTvScreen(
 ) {
     val kalam = LocalKalamColors.current
 
-    Column(
+    LiquidGlassBackground(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .testTag("live_tv_screen")
     ) {
-        // Screen Header
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
+            // Screen Header
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.live_tv_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                if (channels.isNotEmpty()) {
-                    LivePulseBadge(label = "${channels.size} LIVE")
-                }
-            }
-
-            IconButton(
-                onClick = onRefresh,
-                enabled = !isRefreshing,
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("live_tv_refresh_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (isRefreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = kalam.neonCyan
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.live_tv_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.settings_refresh_playlist),
-                        tint = kalam.neonCyan
-                    )
+                    if (channels.isNotEmpty()) {
+                        LivePulseBadge(label = "${channels.size} LIVE")
+                    }
                 }
-            }
-        }
 
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.search_placeholder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = kalam.subtleText
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = kalam.neonCyan
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.testTag("search_clear_button")
-                    ) {
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("live_tv_refresh_button")
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = kalam.neonCyan
+                        )
+                    } else {
                         Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.search_clear),
-                            tint = kalam.subtleText
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.settings_refresh_playlist),
+                            tint = kalam.neonCyan
                         )
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = kalam.neonCyan,
-                unfocusedBorderColor = kalam.cardBorder,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = kalam.neonCyan
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .testTag("live_tv_search_input")
-        )
+            }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            // Liquid Glass Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.search_placeholder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = kalam.subtleText
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = kalam.neonCyan
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.testTag("search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.search_clear),
+                                tint = kalam.subtleText
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                    focusedBorderColor = kalam.neonCyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    cursorColor = kalam.neonCyan
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .testTag("live_tv_search_input")
+            )
 
-        // Category Filter Chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item(key = "filter_all") {
-                FilterChip(
-                    selected = selectedCategory == null,
-                    onClick = { onSelectCategory(null) },
-                    label = { Text(stringResource(R.string.filter_all)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Category Filter Chips
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "filter_all") {
+                    FilterChip(
                         selected = selectedCategory == null,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonPurple
-                    ),
-                    modifier = Modifier.testTag("filter_chip_all")
-                )
-            }
-            items(ChannelCategory.entries, key = { "filter_${it.key}" }) { category ->
-                val isSelected = selectedCategory == category
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectCategory(category) },
-                    label = { Text(category.displayLabel) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
+                        onClick = { onSelectCategory(null) },
+                        label = { Text(stringResource(R.string.filter_all)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedCategory == null,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonPurple
+                        ),
+                        modifier = Modifier.testTag("filter_chip_all")
+                    )
+                }
+                items(ChannelCategory.entries, key = { "filter_${it.key}" }) { category ->
+                    val isSelected = selectedCategory == category
+                    FilterChip(
                         selected = isSelected,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonCyan
-                    ),
-                    modifier = Modifier.testTag("filter_chip_${category.key}")
-                )
+                        onClick = { onSelectCategory(category) },
+                        label = { Text(category.displayLabel) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonCyan
+                        ),
+                        modifier = Modifier.testTag("filter_chip_${category.key}")
+                    )
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
         when (playlistState) {
             is PlaylistLoadState.Loading -> {
                 if (channels.isEmpty()) {
                     PlaylistLoadingView()
-                    return
+                    return@LiquidGlassBackground
                 }
             }
 
             is PlaylistLoadState.Error -> {
                 if (channels.isEmpty()) {
                     PlaylistErrorView(message = playlistState.message, onRetry = onRefresh)
-                    return
+                    return@LiquidGlassBackground
                 }
             }
 
@@ -317,6 +321,7 @@ fun LiveTvScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -83,6 +83,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.VaultMediaEntity
 import com.example.data.repository.IptvRepository
+import com.example.ui.components.LiquidGlassBackground
+import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AmoledBg
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalKalamColors
@@ -163,25 +165,28 @@ fun SettingsScreen(
         )
     }
 
-    Column(
+    LiquidGlassBackground(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .testTag("settings_screen")
     ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-        )
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
             // 1. Password-Protected Private Folder (Inside Settings Option as requested!)
             item(key = "private_folder_settings_section") {
                 SettingsSectionCard(
@@ -536,18 +541,9 @@ fun SettingsScreen(
 
             // 4. Brand / About Card
             item(key = "about_section") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        Brush.linearGradient(
-                            colors = listOf(
-                                kalam.neonPurple.copy(alpha = 0.55f),
-                                kalam.neonCyan.copy(alpha = 0.55f)
-                            )
-                        )
-                    ),
+                LiquidGlassCard(
+                    cornerRadius = 24.dp,
+                    accentColor = kalam.neonCyan,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -565,7 +561,8 @@ fun SettingsScreen(
                                     Brush.linearGradient(
                                         colors = listOf(kalam.neonPurple, kalam.neonCyan)
                                     )
-                                ),
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -594,6 +591,7 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -1099,17 +1097,15 @@ private fun SettingsSectionCard(
     accent: Color,
     content: @Composable () -> Unit
 ) {
-    val kalam = LocalKalamColors.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.7f)),
+    LiquidGlassCard(
+        cornerRadius = 24.dp,
+        accentColor = accent,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -1118,9 +1114,10 @@ private fun SettingsSectionCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.18f)),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(accent.copy(alpha = 0.20f))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1153,22 +1150,14 @@ private fun ThemeOptionRow(
     tag: String
 ) {
     val kalam = LocalKalamColors.current
-    Surface(
+    LiquidGlassCard(
+        cornerRadius = 16.dp,
+        accentColor = if (selected) kalam.neonCyan else swatchPrimary,
+        isHighlighted = selected,
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.background.copy(alpha = 0.45f)
-        },
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) kalam.neonCyan else kalam.cardBorder.copy(alpha = 0.6f)
-        )
+            .testTag(tag)
     ) {
         Row(
             modifier = Modifier
@@ -1181,7 +1170,7 @@ private fun ThemeOptionRow(
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(swatchBg)
-                    .border(1.dp, kalam.cardBorder, RoundedCornerShape(10.dp)),
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

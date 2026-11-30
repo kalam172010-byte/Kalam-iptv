@@ -75,6 +75,8 @@ import com.example.R
 import com.example.data.model.LocalMediaItem
 import com.example.data.model.LocalMediaType
 import com.example.data.repository.LocalMediaRepository
+import com.example.ui.components.LiquidGlassBackground
+import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.LocalKalamColors
 import java.util.Locale
 
@@ -125,356 +127,378 @@ fun LocalMediaScreen(
         }
     }
 
-    Column(
+    LiquidGlassBackground(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .testTag("local_media_screen")
     ) {
-        // Header with Auto-Scan Status & Refresh Button
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.local_media_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = if (hasPermission && totalCount > 0) {
-                        "$totalCount files on your phone • Tap any file to open directly"
-                    } else {
-                        stringResource(R.string.local_media_subtitle)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = kalam.subtleText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (hasPermission) {
-                IconButton(
-                    onClick = onRefreshScan,
-                    enabled = !isScanning,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("rescan_local_media_button")
-                ) {
-                    if (isScanning) {
-                        CircularProgressIndicator(
-                            color = kalam.neonCyan,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = stringResource(R.string.local_media_rescan),
-                            tint = kalam.neonCyan
-                        )
-                    }
-                }
-            }
-        }
-
-        if (!hasPermission) {
-            // Permission Request State
-            Box(
+            // Header with Auto-Scan Status & Refresh Button
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(88.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        kalam.neonPurple.copy(alpha = 0.25f),
-                                        kalam.neonCyan.copy(alpha = 0.25f)
-                                    )
-                                )
-                            )
-                            .border(1.5.dp, kalam.neonCyan.copy(alpha = 0.6f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            tint = kalam.neonCyan,
-                            modifier = Modifier.size(42.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(20.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.local_media_permission_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
+                        text = stringResource(R.string.local_media_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = stringResource(R.string.local_media_permission_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = kalam.subtleText,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Button(
-                        onClick = {
-                            permissionLauncher.launch(LocalMediaRepository.requiredPermissions())
+                        text = if (hasPermission && totalCount > 0) {
+                            "$totalCount files on your phone • Tap any file to open directly"
+                        } else {
+                            stringResource(R.string.local_media_subtitle)
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = kalam.neonPurple,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .height(50.dp)
-                            .testTag("grant_media_permission_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.local_media_grant_button),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-            return
-        }
-
-        // Search Input
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.local_media_search_placeholder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = kalam.subtleText
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = kalam.neonCyan
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.search_clear),
-                            tint = kalam.subtleText
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = kalam.neonCyan,
-                unfocusedBorderColor = kalam.cardBorder,
-                cursorColor = kalam.neonCyan
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .testTag("local_media_search_input")
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Filter Chips: All Files, MP4 Videos, MP3 Audio, Photos
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item(key = "lm_all") {
-                FilterChip(
-                    selected = selectedType == null,
-                    onClick = { onSelectType(null) },
-                    label = { Text(stringResource(R.string.local_media_filter_all)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selectedType == null,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonPurple
-                    ),
-                    modifier = Modifier.testTag("local_filter_all")
-                )
-            }
-            item(key = "lm_video") {
-                FilterChip(
-                    selected = selectedType == LocalMediaType.VIDEO,
-                    onClick = { onSelectType(LocalMediaType.VIDEO) },
-                    label = { Text(stringResource(R.string.local_media_filter_video)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selectedType == LocalMediaType.VIDEO,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonPurple
-                    ),
-                    modifier = Modifier.testTag("local_filter_mp4")
-                )
-            }
-            item(key = "lm_audio") {
-                FilterChip(
-                    selected = selectedType == LocalMediaType.AUDIO,
-                    onClick = { onSelectType(LocalMediaType.AUDIO) },
-                    label = { Text(stringResource(R.string.local_media_filter_audio)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selectedType == LocalMediaType.AUDIO,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonCyan
-                    ),
-                    modifier = Modifier.testTag("local_filter_mp3")
-                )
-            }
-            item(key = "lm_photo") {
-                FilterChip(
-                    selected = selectedType == LocalMediaType.PHOTO,
-                    onClick = { onSelectType(LocalMediaType.PHOTO) },
-                    label = { Text(stringResource(R.string.local_media_filter_photo)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
-                        selectedLabelColor = Color.White,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = kalam.subtleText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selectedType == LocalMediaType.PHOTO,
-                        borderColor = kalam.cardBorder,
-                        selectedBorderColor = kalam.neonCyan
-                    ),
-                    modifier = Modifier.testTag("local_filter_photo")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (isScanning && mediaItems.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
-                        color = kalam.neonCyan,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(40.dp)
+                        style = MaterialTheme.typography.bodySmall,
+                        color = kalam.subtleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                if (hasPermission) {
+                    IconButton(
+                        onClick = onRefreshScan,
+                        enabled = !isScanning,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("rescan_local_media_button")
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                color = kalam.neonCyan,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.local_media_rescan),
+                                tint = kalam.neonCyan
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!hasPermission) {
+                // Permission Request State
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiquidGlassCard(
+                        cornerRadius = 26.dp,
+                        accentColor = kalam.neonCyan,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(88.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                kalam.neonPurple.copy(alpha = 0.25f),
+                                                kalam.neonCyan.copy(alpha = 0.25f)
+                                            )
+                                        )
+                                    )
+                                    .border(1.5.dp, kalam.neonCyan.copy(alpha = 0.6f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FolderOpen,
+                                    contentDescription = null,
+                                    tint = kalam.neonCyan,
+                                    modifier = Modifier.size(42.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Text(
+                                text = stringResource(R.string.local_media_permission_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.local_media_permission_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = kalam.subtleText,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(24.dp))
+                            Button(
+                                onClick = {
+                                    permissionLauncher.launch(LocalMediaRepository.requiredPermissions())
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = kalam.neonPurple,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .testTag("grant_media_permission_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.local_media_grant_button),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+                return@LiquidGlassBackground
+            }
+
+            // Liquid Glass Search Input
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
                     Text(
-                        text = "Loading files from your phone…",
+                        text = stringResource(R.string.local_media_search_placeholder),
                         style = MaterialTheme.typography.bodyMedium,
                         color = kalam.subtleText
                     )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = kalam.neonCyan
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.search_clear),
+                                tint = kalam.subtleText
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                    focusedBorderColor = kalam.neonCyan,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                    cursorColor = kalam.neonCyan
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .testTag("local_media_search_input")
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Filter Chips: All Files, MP4 Videos, MP3 Audio, Photos
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "lm_all") {
+                    FilterChip(
+                        selected = selectedType == null,
+                        onClick = { onSelectType(null) },
+                        label = { Text(stringResource(R.string.local_media_filter_all)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedType == null,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonPurple
+                        ),
+                        modifier = Modifier.testTag("local_filter_all")
+                    )
+                }
+                item(key = "lm_video") {
+                    FilterChip(
+                        selected = selectedType == LocalMediaType.VIDEO,
+                        onClick = { onSelectType(LocalMediaType.VIDEO) },
+                        label = { Text(stringResource(R.string.local_media_filter_video)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonPurple.copy(alpha = 0.28f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedType == LocalMediaType.VIDEO,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonPurple
+                        ),
+                        modifier = Modifier.testTag("local_filter_mp4")
+                    )
+                }
+                item(key = "lm_audio") {
+                    FilterChip(
+                        selected = selectedType == LocalMediaType.AUDIO,
+                        onClick = { onSelectType(LocalMediaType.AUDIO) },
+                        label = { Text(stringResource(R.string.local_media_filter_audio)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedType == LocalMediaType.AUDIO,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonCyan
+                        ),
+                        modifier = Modifier.testTag("local_filter_mp3")
+                    )
+                }
+                item(key = "lm_photo") {
+                    FilterChip(
+                        selected = selectedType == LocalMediaType.PHOTO,
+                        onClick = { onSelectType(LocalMediaType.PHOTO) },
+                        label = { Text(stringResource(R.string.local_media_filter_photo)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = kalam.neonCyan.copy(alpha = 0.24f),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            labelColor = kalam.subtleText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedType == LocalMediaType.PHOTO,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            selectedBorderColor = kalam.neonCyan
+                        ),
+                        modifier = Modifier.testTag("local_filter_photo")
+                    )
                 }
             }
-        } else if (mediaItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = null,
-                        tint = kalam.neonCyan,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.local_media_empty_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.local_media_empty_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = kalam.subtleText,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        onClick = onRefreshScan,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = kalam.neonPurple,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (isScanning && mediaItems.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            color = kalam.neonCyan,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(40.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.local_media_rescan))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Loading files from your phone…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = kalam.subtleText
+                        )
                     }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(mediaItems, key = { "lm_${it.id}" }) { item ->
-                    LocalMediaRowCard(
-                        item = item,
-                        onClick = { onMediaClick(item) },
-                        onMoveToPrivateFolder = onMoveToPrivateFolder?.let { callback ->
-                            { callback(item) }
+            } else if (mediaItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiquidGlassCard(
+                        cornerRadius = 24.dp,
+                        accentColor = kalam.neonCyan,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FolderOpen,
+                                contentDescription = null,
+                                tint = kalam.neonCyan,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = stringResource(R.string.local_media_empty_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.local_media_empty_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = kalam.subtleText,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Button(
+                                onClick = onRefreshScan,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = kalam.neonPurple,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.local_media_rescan))
+                            }
                         }
-                    )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(mediaItems, key = { "lm_${it.id}" }) { item ->
+                        LocalMediaRowCard(
+                            item = item,
+                            onClick = { onMediaClick(item) },
+                            onMoveToPrivateFolder = onMoveToPrivateFolder?.let { callback ->
+                                { callback(item) }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -497,21 +521,15 @@ fun LocalMediaRowCard(
         LocalMediaType.VIDEO -> kalam.neonPurple
         LocalMediaType.PHOTO -> Color(0xFF10B981)
     }
-    val borderColor = if (isPlaying) accent else kalam.cardBorder.copy(alpha = 0.65f)
 
-    Surface(
+    LiquidGlassCard(
+        cornerRadius = 18.dp,
+        accentColor = accent,
+        isHighlighted = isPlaying,
+        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag("local_media_row_${item.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isPlaying) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        border = BorderStroke(if (isPlaying) 1.5.dp else 1.dp, borderColor)
+            .testTag("local_media_row_${item.id}")
     ) {
         Row(
             modifier = Modifier
@@ -523,9 +541,9 @@ fun LocalMediaRowCard(
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(accent.copy(alpha = 0.18f))
-                    .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                    .border(1.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (isPhoto) {
@@ -566,7 +584,7 @@ fun LocalMediaRowCard(
                         color = accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(accent.copy(alpha = 0.15f))
+                            .background(accent.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                     val metaText = buildString {
@@ -600,8 +618,8 @@ fun LocalMediaRowCard(
                         .clickable(onClick = onMoveToPrivateFolder)
                         .testTag("move_to_folder_${item.id}"),
                     shape = RoundedCornerShape(10.dp),
-                    color = kalam.neonPurple.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, kalam.neonPurple.copy(alpha = 0.55f))
+                    color = kalam.neonPurple.copy(alpha = 0.20f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -611,7 +629,7 @@ fun LocalMediaRowCard(
                         Icon(
                             imageVector = Icons.Filled.Lock,
                             contentDescription = "Move to Folder",
-                            tint = kalam.neonPurple,
+                            tint = kalam.neonCyan,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(

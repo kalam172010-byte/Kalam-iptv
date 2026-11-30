@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +74,154 @@ import com.example.R
 import com.example.data.model.Channel
 import com.example.data.model.ChannelCategory
 import com.example.ui.theme.LocalKalamColors
+
+/**
+ * Ambient Liquid Glass mesh background with soft luminous orbs that refract through
+ * translucent frosted glass cards across the application.
+ */
+@Composable
+fun LiquidGlassBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    val baseBg = MaterialTheme.colorScheme.background
+    val orbPurple = kalam.neonPurple
+    val orbCyan = kalam.neonCyan
+    val orbRose = Color(0xFFEC4899)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(baseBg)
+            .drawBehind {
+                // Top-left electric violet liquid orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            orbPurple.copy(alpha = 0.24f),
+                            orbPurple.copy(alpha = 0.06f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.14f, size.height * 0.10f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.14f, size.height * 0.10f)
+                )
+                // Top-right iridescent cyan liquid orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            orbCyan.copy(alpha = 0.22f),
+                            orbCyan.copy(alpha = 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.88f, size.height * 0.24f),
+                        radius = size.width * 0.68f
+                    ),
+                    radius = size.width * 0.68f,
+                    center = Offset(size.width * 0.88f, size.height * 0.24f)
+                )
+                // Mid-bottom rose-magenta refraction glow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            orbRose.copy(alpha = 0.15f),
+                            orbPurple.copy(alpha = 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.25f, size.height * 0.74f),
+                        radius = size.width * 0.78f
+                    ),
+                    radius = size.width * 0.78f,
+                    center = Offset(size.width * 0.25f, size.height * 0.74f)
+                )
+            },
+        content = content
+    )
+}
+
+/**
+ * Translucent Frosted Liquid Glass Surface with a specular top-left rim highlight,
+ * inner glass refraction sheen, and smooth touch response.
+ */
+@Composable
+fun LiquidGlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    accentColor: Color = Color.Unspecified,
+    isHighlighted: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val kalam = LocalKalamColors.current
+    val resolvedAccent = if (accentColor == Color.Unspecified) kalam.neonCyan else accentColor
+    val shape = RoundedCornerShape(cornerRadius)
+
+    val borderBrush = Brush.linearGradient(
+        colors = if (isHighlighted) {
+            listOf(
+                Color.White.copy(alpha = 0.65f),
+                resolvedAccent.copy(alpha = 0.85f),
+                kalam.neonPurple.copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.22f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.36f),
+                resolvedAccent.copy(alpha = 0.38f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        }
+    )
+
+    val glassFillBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (isHighlighted) 0.16f else 0.11f),
+            resolvedAccent.copy(alpha = if (isHighlighted) 0.16f else 0.07f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f),
+            Color.White.copy(alpha = 0.04f)
+        )
+    )
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .then(clickMod),
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(if (isHighlighted) 1.5.dp else 1.1.dp, borderBrush)
+    ) {
+        Box(
+            modifier = Modifier
+                .background(glassFillBrush)
+                .drawWithContent {
+                    drawContent()
+                    // Specular top liquid glass reflection band
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.11f),
+                                Color.White.copy(alpha = 0.02f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.38f
+                        ),
+                        size = Size(size.width, size.height * 0.38f)
+                    )
+                },
+            content = content
+        )
+    }
+}
 
 fun categoryIcon(category: ChannelCategory): ImageVector = when (category) {
     ChannelCategory.NEWS -> Icons.Filled.Newspaper
@@ -100,12 +253,23 @@ fun KalamBrandWordmark(modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(kalam.neonPurple, kalam.neonCyan)
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.32f),
+                            kalam.neonPurple,
+                            kalam.neonCyan
+                        )
                     )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.65f), kalam.neonCyan.copy(alpha = 0.4f))
+                    ),
+                    shape = RoundedCornerShape(12.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -120,25 +284,34 @@ fun KalamBrandWordmark(modifier: Modifier = Modifier) {
             Text(
                 text = "KALAM",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 ),
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(kalam.neonCyan.copy(alpha = 0.16f))
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.14f),
+                                kalam.neonCyan.copy(alpha = 0.22f)
+                            )
+                        )
+                    )
                     .border(
                         width = 1.dp,
-                        color = kalam.neonCyan.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(6.dp)
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.5f), kalam.neonCyan.copy(alpha = 0.65f))
+                        ),
+                        shape = RoundedCornerShape(50)
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
             ) {
                 Text(
                     text = "IPTV",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = kalam.neonCyan
                 )
             }
@@ -166,9 +339,22 @@ fun LivePulseBadge(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(kalam.liveBadge.copy(alpha = 0.18f))
-            .border(1.dp, kalam.liveBadge.copy(alpha = 0.5f), RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        kalam.liveBadge.copy(alpha = 0.24f)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.horizontalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.45f), kalam.liveBadge.copy(alpha = 0.65f))
+                ),
+                RoundedCornerShape(50)
+            )
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -181,8 +367,8 @@ fun LivePulseBadge(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = kalam.liveBadge
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = Color.White
         )
     }
 }
@@ -193,7 +379,7 @@ fun ChannelLogoBox(
     logoUrl: String?,
     category: ChannelCategory,
     size: Dp = 52.dp,
-    cornerRadius: Dp = 14.dp,
+    cornerRadius: Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
     val accent = categoryAccentColor(category)
@@ -212,12 +398,22 @@ fun ChannelLogoBox(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        accent.copy(alpha = 0.18f)
+                        Color.White.copy(alpha = 0.16f),
+                        accent.copy(alpha = 0.22f),
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f)
                     )
                 )
             )
-            .border(1.dp, accent.copy(alpha = 0.28f), shape),
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.45f),
+                        accent.copy(alpha = 0.40f)
+                    )
+                ),
+                shape
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (!logoUrl.isNullOrBlank()) {
@@ -264,26 +460,23 @@ fun ChannelGridCard(
     val kalam = LocalKalamColors.current
     val accent = categoryAccentColor(channel.category)
     val heartScale by animateFloatAsState(
-        targetValue = if (channel.isFavorite) 1.15f else 1f,
+        targetValue = if (channel.isFavorite) 1.18f else 1f,
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 400f),
         label = "favorite_scale"
     )
 
-    Surface(
+    LiquidGlassCard(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
             .testTag("channel_card_${channel.id}"),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, kalam.cardBorder.copy(alpha = 0.7f)),
-        tonalElevation = 2.dp
+        cornerRadius = 22.dp,
+        accentColor = accent,
+        onClick = onClick
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -295,7 +488,7 @@ fun ChannelGridCard(
                     logoUrl = channel.logoUrl,
                     category = channel.category,
                     size = 54.dp,
-                    cornerRadius = 14.dp
+                    cornerRadius = 16.dp
                 )
                 IconButton(
                     onClick = onToggleFavorite,
@@ -322,7 +515,7 @@ fun ChannelGridCard(
 
             Text(
                 text = channel.name,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -337,15 +530,16 @@ fun ChannelGridCard(
             ) {
                 Text(
                     text = channel.category.displayLabel,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(accent.copy(alpha = 0.14f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(0.8.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
@@ -369,34 +563,28 @@ fun ChannelRowCard(
 ) {
     val kalam = LocalKalamColors.current
     val accent = categoryAccentColor(channel.category)
-    val borderColor = if (isPlaying) kalam.neonCyan else kalam.cardBorder.copy(alpha = 0.65f)
 
-    Surface(
+    LiquidGlassCard(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
             .testTag("channel_row_${channel.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isPlaying) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        border = BorderStroke(if (isPlaying) 1.5.dp else 1.dp, borderColor)
+        cornerRadius = 20.dp,
+        accentColor = if (isPlaying) kalam.neonCyan else accent,
+        isHighlighted = isPlaying,
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ChannelLogoBox(
                 name = channel.name,
                 logoUrl = channel.logoUrl,
                 category = channel.category,
-                size = 50.dp,
-                cornerRadius = 12.dp
+                size = 52.dp,
+                cornerRadius = 15.dp
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -404,7 +592,7 @@ fun ChannelRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = channel.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -416,12 +604,13 @@ fun ChannelRowCard(
                 ) {
                     Text(
                         text = channel.category.displayLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = accent,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(accent.copy(alpha = 0.14f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.16f))
+                            .border(0.8.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.5.dp)
                     )
                     if (isPlaying) {
                         LivePulseBadge()
@@ -521,13 +710,13 @@ fun PlaylistErrorView(
         Spacer(modifier = Modifier.height(22.dp))
         Button(
             onClick = onRetry,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = kalam.neonPurple,
                 contentColor = Color.White
             ),
             modifier = Modifier
-                .height(48.dp)
+                .height(50.dp)
                 .testTag("retry_playlist_button")
         ) {
             Icon(
